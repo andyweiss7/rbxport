@@ -14,11 +14,11 @@ Opened with no option (a double-click), it runs the whole test by itself, 45 s
 a try: a DJM-A9 numbered 33 told to the CDJ-3000s only, 50 times a second, to
 outtalk the real mixer (which speaks every 1.5 s, and never hears the A9).
 This gets touch audio from both CDJs with the real mixer undisturbed, but ON
-AIR blinked: the real mixer's latest ON AIR is now repeated to the CDJs 50
-times a second, 1) said by the A9, 2) exactly as the real mixer sent it;
-3) the A9 told to the whole link, which blocks the real mixer (it protests
-and re-claims), the A9 alone handling the CDJs: does the real mixer still
-send ON AIR while blocked?
+AIR blinks, even with the real mixer's ON AIR repeated 50 times a second (a
+blocked real mixer sends no ON AIR at all). The tries look for why: 1) the
+A9 silent (does it blink anyway?), 2) the A9 answering each of the real
+mixer's keep-alives at once, 3) plus the A9's own mixer status, 4) the A9
+with the real mixer's MAC.
 Touch the waveforms on both CDJs during each try. Ctrl+C to stop early. Each player's touch audio is written to touch_<player>.wav
 next to the script, and every line is also written to fake_a9.log.
 
@@ -166,6 +166,10 @@ class Lab:
         self.relayed = 0
         self.last_onair = None  # the real mixer's latest ON AIR packet
         self.onair_style = None # None: each ON AIR repeated once; "a9"/"raw": the latest one, 50 times a second
+        self.reactive = False   # answer each of the real mixer's keep-alives at once, A9 keep-alive + ON AIR
+        self.send_mixer_status = False  # the A9's own mixer status (kind 29 on 50002) to the CDJs
+        self.use_mixer_mac = False      # the A9's keep-alive carries the real mixer's MAC (and this PC's IP)
+        self.last_ka = None     # the A9 keep-alive last sent to the CDJs
         self.mixer_talk = 0     # the real mixer's claims (02/04) this try: it is re-joining the link
         self.mixer_ka = 0       # the real mixer's keep-alives this try: still on the link as 33
         self.devices = {}       # number -> (name, ip, type)
@@ -212,7 +216,10 @@ class Lab:
             if self.args.clone and real:
                 # the real mixer's own address in the A9's keep-alive: the CDJs keep one address for 33
                 mac, ip = self.real_mac.get(self.args.number, mac), socket.inet_aton(real[1])
+            if self.use_mixer_mac and self.args.number in self.real_mac:
+                mac = self.real_mac[self.args.number]
             packet = keep_alive(self.args.number, mac, ip, peers, self.args)
+            self.last_ka = packet
             v = self.variant
             if v:
                 packet = self.variant_keep_alive(v, peers)
@@ -265,6 +272,13 @@ class Lab:
                 if num == 33 and "A9" not in name:
                     with self.lock:
                         self.mixer_ka += 1
+                    if self.posing and self.reactive and self.last_ka:
+                        # the CDJs just heard the real mixer: the A9 at once, then its ON AIR
+                        onair = self.onair_packet(self.last_onair) if self.last_onair else None
+                        for _, ip in self.cdjs():
+                            self.ann.sendto(self.last_ka, (ip, P_ANNOUNCE))
+                            if onair:
+                                self.beat.sendto(onair, (ip, P_BEAT))
                 self.devices[num] = (name, src, typ)
                 self.real_mac[num] = bytes(d[0x26:0x2C])
                 self.real_ka[num] = bytes(d[:0x36])
@@ -331,6 +345,19 @@ class Lab:
             n = struct.unpack(">H", d[0x22:0x24])[0]
             return hdr(0x03, self.args.number, d[0x24:0x24 + n], sub=d[0x20])
         return d
+
+    def mixer_status_loop(self):
+        """The A9's mixer status (kind 29 on 50002, 0x38 bytes, as dysentery lays it out), 5 times a second."""
+        while self.run:
+            time.sleep(0.2)
+            if not (self.posing and self.send_mixer_status):
+                continue
+            n = self.args.number
+            body = (bytes([n, 0, 0, 0x00]) + bytes.fromhex("00100000") + bytes.fromhex("8000")
+                    + struct.pack(">H", 12000) + bytes.fromhex("7fffffff") + bytes.fromhex("00100000") + bytes([0, 0, 0xFF, 0]))
+            packet = hdr(0x29, n, body)
+            for _, ip in self.cdjs():
+                self.status.sendto(packet, (ip, P_STATUS))
 
     def onair_repeat_loop(self):
         """The real mixer's latest ON AIR, to the CDJs 50 times a second: whenever they
@@ -455,39 +482,37 @@ class Lab:
                 % (i, number, got or "AUCUN", protests, talk))
         log("termine : envoie les lignes RESULTAT")
 
-    def flood(self, tries, seconds, rest=25):
-        """Each try: (seconds between A9 #33 keep-alives, to the CDJs only?, text). The real mixer's
-        ON AIR is repeated to the CDJs from here; how much of it still comes tells whether the real
-        mixer, knocked off number 33, still sends its faders' ON AIR."""
+    def flood(self, tries, seconds, rest=15):
+        """Each try a dict: text, and silent (the A9 says nothing: the control), or the A9 #33 to
+        the CDJs only 50 times a second with the real mixer's ON AIR repeated, plus reactive,
+        status and mac (see __init__). The user says, try by try, whether ON AIR blinked."""
         found = []
-        for i, (every, unicast, style, text) in enumerate(tries, 1):
-            self.args.number, self.args.unicast, self.args.every, self.args.relay_onair = 33, unicast, every, True
-            self.onair_style = style
+        for i, t in enumerate(tries, 1):
+            self.args.number, self.args.unicast, self.args.every, self.args.relay_onair = 33, True, 0.02, True
+            self.onair_style = "a9"
+            self.reactive, self.send_mixer_status, self.use_mixer_mac = t.get("reactive", False), t.get("status", False), t.get("mac", False)
             self.elected = 0
             with self.lock:
                 self.total, self.protests, self.mixer_talk, self.relayed, self.mixer_ka = {}, 0, 0, 0, 0
             log("=" * 70)
-            log("ESSAI %d/%d (%d s) : %s" % (i, len(tries), seconds, text))
-            log("PENDANT CET ESSAI : 1) TOUCHE LES WAVEFORMS DES DEUX CDJ  2) MONTE ET BAISSE LES FADERS DES VOIES DES CDJ, "
-                "REGARDE SI ON AIR SUIT  3) REGARDE LES STATUTS DES PLATINES")
+            log("ESSAI %d/%d (%d s) : %s" % (i, len(tries), seconds, t["text"]))
+            log("PENDANT CET ESSAI : 1) TOUCHE LES WAVEFORMS DES DEUX CDJ  2) REGARDE SI ON AIR CLIGNOTE, ET A QUEL RYTHME")
             log("=" * 70)
-            self.posing = True
+            self.posing = not t.get("silent", False)
             time.sleep(seconds)
-            self.posing, self.onair_style = False, None
+            self.posing, self.onair_style, self.reactive, self.send_mixer_status, self.use_mixer_mac = False, None, False, False, False
             with self.lock:
-                got, protests, talk, relayed, ka = dict(self.total), self.protests, self.mixer_talk, self.relayed, self.mixer_ka
-            row = (i, text, got, protests, talk, ka, relayed)
-            log("fin de l'essai %d : son des CDJ %s | protestations %d | re-annonces de la table %d | "
-                "keep-alives de la table %d | ON AIR de la table repetes %d" % (i, got or "aucun", protests, talk, ka, relayed))
-            found.append(row)
+                got, protests, talk, ka = dict(self.total), self.protests, self.mixer_talk, self.mixer_ka
+            log("fin de l'essai %d : son des CDJ %s | protestations %d | re-annonces de la table %d | keep-alives de la table %d"
+                % (i, got or "aucun", protests, talk, ka))
+            found.append((i, t["text"], got, protests, talk))
             if i < len(tries):
-                log("pause de %d s : silence" % rest)
+                log("pause de %d s : silence (note si ON AIR clignotait)" % rest)
                 time.sleep(rest)
         log("=" * 70)
-        for i, text, got, protests, talk, ka, relayed in found:
-            log("RESULTAT essai %d (%s) : son des CDJ %s, protestations %d, re-annonces %d, keep-alives de la table %d, "
-                "ON AIR de la table repetes %d" % (i, text, got or "AUCUN", protests, talk, ka, relayed))
-        log("termine : envoie les lignes RESULTAT et dis, pour chaque essai, si ON AIR clignotait")
+        for i, text, got, protests, talk in found:
+            log("RESULTAT essai %d (%s) : son des CDJ %s, protestations %d, re-annonces %d" % (i, text, got or "AUCUN", protests, talk))
+        log("termine : envoie les lignes RESULTAT et dis, pour chaque essai, si ON AIR clignotait (et a quel rythme)")
 
     def report_loop(self):
         while self.run:
@@ -564,7 +589,8 @@ class Lab:
             % (self.args.number, self.args.ip, self.mac.hex(":"), self.bcast, self.args.gen, self.args.kind,
                self.args.caps, self.args.every, ", NO timing" if self.args.no_timing else ""))
         for f in (self.announce_loop, self.hear_announce, self.hear_status, self.hear_beat, self.timing_loop,
-                  self.hear_touch, self.report_loop, self.onair_loop, self.onair_repeat_loop):
+                  self.hear_touch, self.report_loop, self.onair_loop, self.onair_repeat_loop,
+                  self.mixer_status_loop):
             threading.Thread(target=f, daemon=True).start()
         try:
             if flood:
@@ -620,13 +646,13 @@ def main():
     if not args.ip:
         args.ip = find_ip()
     if auto:
-        log("test automatique : A9 33 aux CDJ seulement, 50 fois/s, ON AIR repete 50 fois/s de 2 facons, puis la 2000 bloquee")
+        log("test automatique : pourquoi ON AIR clignote ; 4 essais de 30 s")
         Lab(args).start(flood=[
-            (0.02, True, "a9", "A9 aux CDJ 50 fois/s ; ON AIR de la table redit PAR L'A9, 50 fois par seconde"),
-            (0.02, True, "raw", "A9 aux CDJ 50 fois/s ; ON AIR de la table renvoye TEL QUEL, 50 fois par seconde"),
-            (0.5, False, "a9", "LA 2000 BLOQUEE : A9 a tout le reseau 2 fois/s, la 2000 se tait ; l'A9 gere les CDJ "
-                               "et leur redit 50 fois/s le dernier ON AIR de la 2000 (s'il en vient encore)"),
-        ], seconds=45)
+            dict(silent=True, text="TEMOIN : la fausse A9 se tait. ON AIR clignote-t-il quand meme ?"),
+            dict(reactive=True, text="A9 aux CDJ 50 fois/s + reponse IMMEDIATE a chaque annonce de la 2000"),
+            dict(reactive=True, status=True, text="pareil + l'A9 envoie aussi son etat de table aux CDJ"),
+            dict(reactive=True, mac=True, text="pareil que l'essai 2, l'A9 avec l'adresse MAC de la 2000"),
+        ], seconds=30)
     else:
         Lab(args).start()
 
