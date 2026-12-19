@@ -70,7 +70,7 @@ import {
 } from "@/lib/session";
 import { startWindowDrag, toggleWindowMaximise } from "@/lib/windowDrag";
 import { AppCost } from "@/views/topbar/AppCost";
-import { useAudioOutput, useLinkMonitor, useTouchRelay } from "@/store/useAudioOutput";
+import { useAudioOutput, useLinkMonitor } from "@/store/useAudioOutput";
 import { useLimiter } from "@/store/useLimiter";
 import { onPreviewError, stopPreview } from "@/store/usePreview";
 import { useUpdater } from "@/store/useUpdater";
@@ -684,7 +684,6 @@ function AppBody() {
   const audioPrefs = prefs.preferences.audio;
   useAudioOutput(audioPrefs.outputDevice);
   useLinkMonitor(audioPrefs.linkMonitor);
-  useTouchRelay(audioPrefs.touchRelay);
   useEffect(() => {
     void (async () => {
       const backend = await getBackend();

@@ -116,21 +116,6 @@ export function AudioPane({ limiter, onLimiterChange, reduction, vu, peakLeft = 
           })();
         }}
       />
-      <Checkbox
-        label="Relay CDJ-3000 Touch Cue to mixers without it (experimental)"
-        checked={prefs.touchRelay}
-        onChange={(touchRelay) => {
-          set({ touchRelay });
-          void (async () => {
-            try {
-              const backend = await getBackend();
-              await backend.setTouchRelay(touchRelay);
-            } catch {
-              // No engine behind this build; the choice is still kept.
-            }
-          })();
-        }}
-      />
     </Section>
 
     <Section title="Audio" label="Audio output">

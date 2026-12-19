@@ -212,12 +212,6 @@ export interface AudioPreferences {
    * DJ mixer's headphone cue (its LINK CUE) instead of on this output.
    */
   linkMonitor: boolean;
-  /**
-   * The CDJ-3000s' Touch Cue relayed to a mixer that cannot take it from
-   * them (a DJM-2000, a DJM-900NXS): rbxport passes them the mixer's
-   * timing and plays what they send into its LINK CUE. Experimental.
-   */
-  touchRelay: boolean;
 }
 
 export type AnalysisMode = "rekordbox" | "rbxport";
@@ -459,7 +453,6 @@ export const DEFAULT_PREFERENCES: Preferences = {
     metronomeSound: 2,
     metronomeVolume: "large",
     linkMonitor: false,
-    touchRelay: false,
   },
   analysis: {
     mode: "rbxport",
@@ -649,7 +642,6 @@ export function sanitisePreferences(value: unknown): Preferences {
       metronomeSound: oneOfNumber(audio.metronomeSound, METRONOME_SOUNDS, d.audio.metronomeSound),
       metronomeVolume: oneOf(audio.metronomeVolume, METRONOME_VOLUMES, d.audio.metronomeVolume),
       linkMonitor: bool(audio.linkMonitor, d.audio.linkMonitor),
-      touchRelay: bool(audio.touchRelay, d.audio.touchRelay),
     },
     analysis: {
       mode: oneOf(analysis.mode, ["rekordbox", "rbxport"], d.analysis.mode),

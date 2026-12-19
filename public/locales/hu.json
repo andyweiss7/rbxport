@@ -2002,6 +2002,5 @@
   "{error}. Analysis rollback also failed: {restore}": "{error}. Az elemzés visszaállítása sem sikerült: {restore}",
   "{path} is not an absolute file path": "A(z) {path} nem abszolút fájlelérési út.",
   "LINK MONITOR": "LINK MONITOR",
-  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers",
-  "Relay CDJ-3000 Touch Cue to mixers without it (experimental)": "Relay CDJ-3000 Touch Cue to mixers without it (experimental)"
+  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers"
 }

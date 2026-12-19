@@ -663,7 +663,6 @@ pub fn run() {
             commands::audio_devices,
             commands::set_audio_device,
             link_cue::set_link_monitor,
-            link_cue::set_touch_relay,
             commands::master_limiter,
             commands::set_master_limiter,
             update::check_for_update,

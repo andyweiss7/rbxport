@@ -100,24 +100,12 @@ pub fn set_link_monitor<R: Runtime>(app: AppHandle<R>, on: bool) {
     if ON.swap(on, Ordering::SeqCst) == on {
         return;
     }
-    tracing::info!(on, "LINK MONITOR");
     // The preview follows the decks' output at its next start.
     let dropped = app.try_state::<Arc<crate::player::Player>>().is_some_and(|player| player.set_link_cue(on));
     if dropped {
         // As for a device change: the decks reload from where they were,
         // into the new output.
         let _ = app.emit("deck:reset", ());
-    }
-}
-
-/// Relays the CDJ-3000s' Touch Cue to a mixer that cannot take it from
-/// them (experimental; `rbl_link::cue`).
-#[tauri::command]
-pub fn set_touch_relay(on: bool) {
-    let cue = shared();
-    if cue.touch_relay() != on {
-        tracing::info!(on, "CDJ-3000 touch relay");
-        cue.set_touch_relay(on);
     }
 }
 

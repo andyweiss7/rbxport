@@ -149,54 +149,6 @@ pub struct Player {
     pub last_seen: Instant,
 }
 
-/// A real mixer's keep-alive, whole, once per number: what the DJM-A9 we
-/// pose as for the touch relay should look like.
-fn log_mixer_keep_alive(number: u8, packet: &[u8]) {
-    static SEEN: std::sync::OnceLock<Mutex<Vec<u8>>> = std::sync::OnceLock::new();
-    let mut seen = SEEN.get_or_init(|| Mutex::new(Vec::new())).lock();
-    if seen.contains(&number) {
-        return;
-    }
-    seen.push(number);
-    tracing::info!(number, bytes = %hex(packet, packet.len()), "touch relay: a mixer's keep-alive");
-}
-
-/// A number in use that is the DJM-A9 we pose as: the real mixer objecting
-/// to it, which must not drop that mixer from the link.
-fn objects_to_pose(shared: &Shared, number: u8, kind: Option<u8>, from: SocketAddrV4) -> bool {
-    let objects = shared.pose == number && kind == Some(AnnounceKind::Conflict.to_u8());
-    if objects {
-        tracing::info!(%from, number, "touch relay: a device objects to the DJM-A9's number");
-    }
-    objects
-}
-
-/// The keep-alive of the DJM-A9 we pose as, byte for byte as a real one
-/// sends it (cueline's captures of a DJM-A9 on firmware 1.22, its
-/// `dev/tools/rig/prodjlink.py`): `0x21` = `02`, `0x25` = `02`, type
-/// `0x34` = `03` and `0x35` = `31`, where a CDJ-3000 sends `64`.
-fn pose_keep_alive(number: u8, mac: [u8; 6], ip: Ipv4Addr, peers: u8) -> Vec<u8> {
-    let mut packet = KeepAlive {
-        name: POSE_NAME.to_owned(),
-        device_number: number,
-        device_type: DeviceType::Other(0x03),
-        mac,
-        ip,
-        peers,
-        generation: 0x02,
-    }
-    .encode();
-    for (at, byte) in [(0x25, 0x02), (0x34, 0x03), (0x35, 0x31)] {
-        if let Some(slot) = packet.get_mut(at) {
-            *slot = byte;
-        }
-    }
-    packet
-}
-
-/// The name the touch relay's mixer announces itself under.
-const POSE_NAME: &str = "DJM-A9";
-
 /// Everything the threads learn, for the app to read.
 #[derive(Default)]
 struct Shared {
@@ -220,9 +172,6 @@ struct Shared {
     /// Shared with the database gate; rejection clears it before returning
     /// any outgoing announcement, not on the next announce-loop tick.
     assigned: Arc<AtomicU8>,
-    /// The number of the DJM-A9 we pose as for the CDJ-3000s' touch audio,
-    /// 0 when we pose as nothing (the touch relay, experimental).
-    pose: u8,
 }
 
 impl Shared {
@@ -549,33 +498,6 @@ impl Beacon {
         Arc::new(move |address| shared.lock().players.values().any(|p| p.address == address))
     }
 
-    /// Sets the number of the DJM-A9 the touch relay poses as; 0 for none.
-    pub fn pose_setter(&self) -> crate::cue::PoseAs {
-        let shared = Arc::clone(&self.shared);
-        Arc::new(move |number| {
-            let mut shared = shared.lock();
-            if shared.pose != number {
-                tracing::info!(number, "touch relay: posing as a DJM-A9");
-                shared.pose = number;
-            }
-        })
-    }
-
-    /// The CDJ-3000s on the link (the 3000X too), by number and address:
-    /// the players whose touch cue LINK CUE can relay.
-    pub fn touch_players(&self) -> crate::cue::TouchPlayers {
-        let shared = Arc::clone(&self.shared);
-        Arc::new(move || {
-            shared
-                .lock()
-                .players
-                .values()
-                .filter(|p| p.kind == DeviceType::Cdj && p.name.contains("3000"))
-                .map(|p| (p.number, p.address))
-                .collect()
-        })
-    }
-
     /// Every player heard from, in device-number order.
     pub fn players(&self) -> Vec<Player> {
         let mut players: Vec<Player> = self.shared.lock().players.values().cloned().collect();
@@ -805,16 +727,6 @@ fn announce_loop(
                     Ok(_) => tracing::trace!(number = ours, peers, %broadcast, "keep-alive sent"),
                     Err(error) => tracing::warn!(%error, "keep-alive not sent"),
                 }
-                // The DJM-A9 we pose as, from our address, for the touch
-                // relay: a CDJ-3000 sends touch audio only to a mixer it
-                // knows, as the keep-alive of one says.
-                let pose = shared.lock().pose;
-                if pose != 0 {
-                    let a9 = pose_keep_alive(pose, config.mac, config.address, peers);
-                    if let Err(error) = socket.send_to(&a9, broadcast) {
-                        tracing::debug!(%error, "touch relay: DJM-A9 keep-alive not sent");
-                    }
-                }
             }
         }
         match socket.recv_from(&mut buffer) {
@@ -989,9 +901,6 @@ fn hear_announce(
                 return None;
             }
             let mut shared = shared.lock();
-            if objects_to_pose(&shared, number, kind, from) {
-                return None;
-            }
             if !matches!(shared.join.as_ref().map(Join::state), Some(
                 join::State::Discovery { .. } | join::State::Probing { .. }
                 | join::State::Assigning { .. } | join::State::Running { .. }
@@ -1014,7 +923,6 @@ fn hear_announce(
         if keep_alive.ip == config.address && keep_alive.mac == config.mac {
             return None; // our own broadcast, echoed back
         }
-        if keep_alive.device_type == DeviceType::Mixer { log_mixer_keep_alive(keep_alive.device_number, packet); }
         let mut shared = shared.lock();
         let now = now_ms(started);
         if let Some(join) = shared.join.as_mut() {
@@ -1325,7 +1233,6 @@ fn hear_player_status(
             last_seen: Instant::now(),
         }
     });
-    log_touch_flags(state.device_id, packet);
     let loaded = from_us.then_some(state.track_id);
     let cued = matches!(state.play_state, PlayState::Cued | PlayState::Cuing);
     if player.loaded != loaded {
@@ -1535,26 +1442,6 @@ fn is_timeout(error: &io::Error) -> bool {
     )
 }
 
-
-/// Logs byte `0xcd` of a player's status when it changes: its bit 5 says
-/// whether the player streams touch audio (Deep Symmetry's
-/// `touch_audio.adoc`; bit 0x10 by cyanbox's reading), which the LINK CUE
-/// touch relay needs to see on real hardware.
-fn log_touch_flags(number: u8, packet: &[u8]) {
-    static SEEN: std::sync::OnceLock<parking_lot::Mutex<std::collections::HashMap<u8, Option<u8>>>> =
-        std::sync::OnceLock::new();
-    let flags = packet.get(0xcd).copied();
-    let mut seen = SEEN.get_or_init(Default::default).lock();
-    if seen.get(&number) != Some(&flags) {
-        seen.insert(number, flags);
-        tracing::info!(
-            number,
-            len = packet.len(),
-            flags_cd = ?flags.map(|f| format!("{f:#04x}")),
-            "touch relay: player status byte 0xcd"
-        );
-    }
-}
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod all_in_one_tests {
@@ -1589,17 +1476,6 @@ mod all_in_one_tests {
         assert_eq!(player_address(&players, 2), Some(address));
         assert_eq!(player_address(&players, 33), Some(address));
         assert_eq!(player_address(&players, 3), None);
-    }
-
-    #[test]
-    fn the_posed_djm_a9_keep_alive_is_a_real_ones() {
-        let ip = Ipv4Addr::new(192, 168, 1, 27);
-        let packet = pose_keep_alive(33, [0, 0x0a, 0xcd, 0x2f, 0xe1, 0x38], ip, 3);
-        assert_eq!(packet.len(), 0x36);
-        assert_eq!(&packet[0x0c..0x12], b"DJM-A9");
-        assert_eq!((packet[0x20], packet[0x21], packet[0x24], packet[0x25]), (0x01, 0x02, 33, 0x02));
-        assert_eq!(&packet[0x2c..0x30], &ip.octets());
-        assert_eq!((packet[0x30], packet[0x34], packet[0x35]), (3, 0x03, 0x31));
     }
 
     #[test]
