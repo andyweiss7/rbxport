@@ -48,7 +48,7 @@ on and the mixer must already hear rbxport, as for LINK MONITOR.
 
 This has not yet been tried on hardware. A player might only take timing from
 the mixer itself. The log files (`~/Library/Application
-Support/rbxport/logs` on macOS) says how far it got: `touch relay: passing the
+Support/rbxport/logs` on macOS) say how far it got: `touch relay: passing the
 mixer's timing to a CDJ-3000`, then `touch relay: first audio from a player`
 and `touch relay: player elected`. Leave it unchecked with a DJM-900NXS2, V10
 or A9: those ask the players themselves.

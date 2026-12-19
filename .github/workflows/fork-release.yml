@@ -29,8 +29,8 @@ env:
   RELEASE_TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || format('v1.13.0-linkcue.{0}', github.run_number) }}
 
 jobs:
-  # Which installers to build: all three, or macOS alone when the commit's
-  # message contains [mac-only].
+  # Which installers to build: macOS alone, or all three when the commit's
+  # message contains [all-platforms].
   plan:
     runs-on: ubuntu-latest
     outputs:
@@ -43,10 +43,10 @@ jobs:
           mac='{"platform":"macos-latest","args":"--target universal-apple-darwin --bundles dmg"}'
           win='{"platform":"windows-latest","args":"--bundles nsis"}'
           linux='{"platform":"ubuntu-22.04","args":"--bundles deb,appimage"}'
-          if [[ "$MESSAGE" == *"[mac-only]"* ]]; then
-            echo "include=[$mac]" >> "$GITHUB_OUTPUT"
-          else
+          if [[ "$MESSAGE" == *"[all-platforms]"* ]]; then
             echo "include=[$mac,$win,$linux]" >> "$GITHUB_OUTPUT"
+          else
+            echo "include=[$mac]" >> "$GITHUB_OUTPUT"
           fi
 
   build:
