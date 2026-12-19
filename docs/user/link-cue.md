@@ -74,8 +74,9 @@ followed by a short run. These lines are only for study; they change nothing.
 ### The relay's DJM-A9
 
 A CDJ-3000 sends its touch audio only to a mixer that supports it. While the
-relay is on, rbxport also announces itself as a "DJM-A9" (number 34, then
-33, switching every 15 seconds until a player answers) and passes the real
-mixer's timing to the CDJ-3000s under that name. With two mixers on the
+relay is on, rbxport also announces itself as a "DJM-A9" numbered 33 (the
+players ignore any other number) and passes the real mixer's timing to the
+CDJ-3000s under that name. The real mixer, also 33, objects with "number in
+use" announcements; rbxport ignores them. With two mixers on the
 link a CDJ may show channel state or fader start oddly: test it away from a
 set, and uncheck the option to make the DJM-A9 go away.

@@ -68,9 +68,10 @@ const TOUCH_BACKLOG: usize = 8;
 /// Until a player answers, the relay switches the DJM-A9's number this
 /// often.
 const IDENTITY_TRY: Duration = Duration::from_secs(15);
-/// The numbers the relay's DJM-A9 tries, in turn: one beside the real
-/// mixer's, then the mixers' own 33.
-const POSES: [u8; 2] = [34, 33];
+/// The numbers the relay's DJM-A9 tries, in turn. Measured on a DJM-2000nexus
+/// with two CDJ-3000s (`fake_a9.py`, 2026-12-19): the players stream touch
+/// audio to a DJM-A9 numbered 33, the mixers' own number, and never to 34.
+const POSES: [u8; 1] = [33];
 /// The name timing goes out under while the relay poses as a mixer.
 const POSE_NAME: &str = "DJM-A9";
 
@@ -721,7 +722,7 @@ mod tests {
         let mut r = Relay::default();
         let now = Instant::now();
         let t = r.timing(&timing(41, true, 17), ("rekordbox", 17), now);
-        assert_eq!((t.name.as_str(), t.mixer, t.counter, t.on, t.source), ("DJM-A9", 34, 1, true, 0));
+        assert_eq!((t.name.as_str(), t.mixer, t.counter, t.on, t.source), ("DJM-A9", 33, 1, true, 0));
         // A touch starts: engage, silent.
         assert!(r.audio(&player_audio(2, CueRequest::Engage, 1, 0), now));
         assert_eq!(r.timing(&timing(42, true, 17), ("rekordbox", 17), now).source, 2);
@@ -747,17 +748,14 @@ mod tests {
     }
 
     #[test]
-    fn the_relay_poses_as_a_djm_a9_trying_its_numbers_until_a_player_answers() {
+    fn the_relay_poses_as_a_djm_a9_numbered_33() {
         let mut r = Relay::default();
         let t0 = Instant::now();
         let us = ("rekordbox", 17);
         let first = r.timing(&timing(1, true, 0), us, t0);
-        assert_eq!((first.name.as_str(), first.mixer), ("DJM-A9", 34));
+        assert_eq!((first.name.as_str(), first.mixer), ("DJM-A9", 33));
         assert_eq!(r.timing(&timing(2, true, 0), us, t0 + IDENTITY_TRY).mixer, 33);
-        r.audio(&player_audio(2, CueRequest::Engage, 3, 0), t0 + IDENTITY_TRY);
-        // Answered: kept, however long.
-        assert_eq!(r.timing(&timing(4, true, 0), us, t0 + Duration::from_secs(120)).mixer, 33);
-        let (name, number) = r.identity(&timing(5, true, 0), us);
+        let (name, number) = r.identity(&timing(3, true, 0), us);
         assert_eq!((name.as_str(), number), ("DJM-A9", 33));
     }
 
@@ -804,12 +802,12 @@ mod tests {
         mixer.send_to(&timing(1, true, 0).encode(), to).unwrap();
         let (len, _) = cdj.recv_from(&mut buf).unwrap();
         let relayed = CueTiming::decode(&buf[..len]).unwrap();
-        assert_eq!((relayed.name.as_str(), relayed.mixer, relayed.on, relayed.source), ("DJM-A9", 34, true, 0));
+        assert_eq!((relayed.name.as_str(), relayed.mixer, relayed.on, relayed.source), ("DJM-A9", 33, true, 0));
 
         // The CDJ is touched: engage, then sound.
         cdj.send_to(&player_audio(2, CueRequest::Engage, relayed.counter, 0).encode(), to).unwrap();
         let (len, _) = cdj.recv_from(&mut buf).unwrap();
-        assert_eq!(cue::decode_handover(&buf[..len]).unwrap(), 34);
+        assert_eq!(cue::decode_handover(&buf[..len]).unwrap(), 33);
         cdj.send_to(&player_audio(2, CueRequest::GoOn, relayed.counter, 900).encode(), to).unwrap();
         std::thread::sleep(Duration::from_millis(50));
 
