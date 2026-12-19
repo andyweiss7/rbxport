@@ -646,12 +646,10 @@ def main():
     if not args.ip:
         args.ip = find_ip()
     if auto:
-        log("test automatique : pourquoi ON AIR clignote ; 4 essais de 30 s")
+        log("test automatique : 2 essais de 30 s ; MONTE LES FADERS DES VOIES DES CDJ")
         Lab(args).start(flood=[
-            dict(silent=True, text="TEMOIN : la fausse A9 se tait. ON AIR clignote-t-il quand meme ?"),
             dict(reactive=True, text="A9 aux CDJ 50 fois/s + reponse IMMEDIATE a chaque annonce de la 2000"),
             dict(reactive=True, status=True, text="pareil + l'A9 envoie aussi son etat de table aux CDJ"),
-            dict(reactive=True, mac=True, text="pareil que l'essai 2, l'A9 avec l'adresse MAC de la 2000"),
         ], seconds=30)
     else:
         Lab(args).start()
