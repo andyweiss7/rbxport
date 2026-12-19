@@ -18,7 +18,6 @@ import { useEventCallback } from "@/store/useEventCallback";
 import { TRACK_SEARCH_OPTIONS, type TrackSearchField } from "@/lib/search";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { flushSync } from "react-dom";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import type { DeckId, ListTotals, RowDto, SortColumn, TrackField, ViewSpec } from "@/ipc/types";
 import { useLoadedRows } from "@/store/useLoadedRows";
@@ -54,10 +53,7 @@ import { usePreferences, useTooltip } from "@/store/usePreferences";
 import { usePlayedTracks } from "@/store/usePlayedTracks";
 import type { KeyDisplay } from "@/ipc/types";
 import { ColumnMenu } from "./ColumnMenu";
-import { createDragAutoscroll } from "@/lib/dragAutoscroll";
 
-/** How long a drag rests at the top or bottom of the rows before they scroll. */
-const DRAG_AUTOSCROLL_DWELL_MS = 700;
 import { setRowDragImage } from "./dragGhost";
 import { keyMap } from "@/lib/keyPresets";
 import { detectPlatform, dispatch, isTyping, type Action } from "@/lib/shortcuts";
@@ -1816,60 +1812,10 @@ export const TrackTable = memo(function TrackTable({
     },
   );
 
-  /**
-   * Re-places the line at a pointer that stayed put while the list scrolled
-   * under it: the row there, by its position in the list, and which half of
-   * it. Below the last row is below the last row, as the table's own
-   * `dragover` has it.
-   */
-  const reorderAtPoint = useEventCallback((clientY: number) => {
-    const rows = rowsRef.current;
-    if (!rows || view.count === 0) return;
-    const offset = clientY - rows.getBoundingClientRect().top;
-    if (offset >= view.count * rowH) {
-      reorderOver(view.count - 1, true);
-      return;
-    }
-    const index = Math.min(Math.max(Math.floor(offset / rowH), 0), view.count - 1);
-    reorderOver(index, offset - index * rowH > rowH / 2);
-  });
-
-  // Scrolls the rows while a reorder drag rests near their top or bottom, as
-  // rekordbox's ListViewer::itemDragMove does. The zone is measured from the
-  // rows, below the sticky column heading, as rekordbox measures its viewport.
-  const [autoscroll] = useState(() =>
-    createDragAutoscroll(
-      () => {
-        const scroller = scrollRef.current;
-        if (!scroller) return null;
-        const box = scroller.getBoundingClientRect();
-        const top = box.top + scroller.clientTop;
-        return { top: top + (headRef.current?.offsetHeight ?? 0), bottom: top + scroller.clientHeight };
-      },
-      (dy) => {
-        const scroller = scrollRef.current;
-        if (!scroller) return false;
-        const before = scroller.scrollTop;
-        scroller.scrollTop = before + dy;
-        // Ours: the lock below follows it.
-        lockedTop.current = scroller.scrollTop;
-        return scroller.scrollTop !== before;
-      },
-      // Each step moves the line with it, so it stays under the pointer. In
-      // the same task as the scroll, as rekordbox moves its marker in the
-      // same pass: a line drawn a render later is a frame on the wrong row.
-      (_x, y) => flushSync(() => reorderAtPoint(y)),
-      // A track dragged out of the list (to a CDJ in the LINK strip below
-      // it) crosses the bottom zone: only a pointer that rests there scrolls.
-      DRAG_AUTOSCROLL_DWELL_MS,
-    ),
-  );
-  useEffect(() => () => autoscroll.stop(), [autoscroll]);
-
-  // While tracks are dragged the list holds still: WebKit scrolls a list
-  // under a native drag that nears its edge, and a track on its way to a
-  // CDJ in the LINK strip below crosses the bottom edge. Only the dwell
-  // autoscroll above (a reorder that rests at the edge) moves it.
+  // While tracks are dragged the list holds still, as the DJ asked: a track
+  // on its way to a CDJ in the LINK strip below crosses the list's bottom
+  // edge, and neither our drag autoscroll (there is none any more) nor WebKit's own
+  // under a native drag may move the playlist behind it.
   const lockedTop = useRef<number | null>(null);
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -1898,7 +1844,6 @@ export const TrackTable = memo(function TrackTable({
   });
   useEffect(() => clearGrace, [clearGrace]);
   const finishDraggingTracks = useEventCallback(() => {
-    autoscroll.stop();
     lockedTop.current = null;
     clearGrace();
     carrying.current = null;
@@ -1919,7 +1864,6 @@ export const TrackTable = memo(function TrackTable({
   useEffect(() => {
     const dropped = () => {
       if (carrying.current === null || nativeDrag.current) return;
-      autoscroll.stop();
       const generation = dragGeneration.current;
       window.setTimeout(() => {
         if (dragGeneration.current === generation && !nativeDrag.current) {
@@ -1929,7 +1873,7 @@ export const TrackTable = memo(function TrackTable({
     };
     window.addEventListener("drop", dropped, true);
     return () => window.removeEventListener("drop", dropped, true);
-  }, [autoscroll, finishDraggingTracks]);
+  }, [finishDraggingTracks]);
 
   // On macOS a track row is dragged by the native file source alone. WebKit
   // would otherwise begin its own HTML5 session for anything draggable inside
@@ -2012,9 +1956,6 @@ export const TrackTable = memo(function TrackTable({
    */
   const reorderDrop = useEventCallback((at: { index: number; below: boolean } | null = dropAt) => {
     const moved = carrying.current;
-    // A drop on a row never reaches the table's own `onDrop`; the repeat stops
-    // here as well, rather than waiting on the source row's `dragend`.
-    autoscroll.stop();
     setDropAt(null);
     if (!onReorder || moved === null || at === null || moved.length === 0) return;
     void (async () => {
@@ -2545,7 +2486,6 @@ export const TrackTable = memo(function TrackTable({
       }}
       onDragOver={(e) => {
         if (carrying.current) {
-          if (onReorder) autoscroll.move(e.clientX, e.clientY);
           if (onReorder && view.count > 0 && isBelowTracks(e.target, e.clientY)) {
             e.preventDefault();
             e.dataTransfer.dropEffect = nativeTrackDragging() ? "copy" : "move";
@@ -2566,11 +2506,9 @@ export const TrackTable = memo(function TrackTable({
       }}
       onDragLeave={(e) => {
         if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-        autoscroll.stop();
         setFileOver(false);
       }}
       onDrop={(e) => {
-        autoscroll.stop();
         setFileOver(false);
         if (carrying.current) {
           e.preventDefault();
