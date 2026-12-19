@@ -274,7 +274,8 @@ class Lab:
                         self.mixer_ka += 1
                     if self.posing and self.reactive and self.last_ka:
                         # the CDJs just heard the real mixer: the A9 at once, then its ON AIR
-                        onair = self.onair_packet(self.last_onair) if self.last_onair else None
+                        onair = (self.onair_packet(self.last_onair)
+                                 if self.last_onair and self.args.relay_onair and self.onair_style else None)
                         for _, ip in self.cdjs():
                             self.ann.sendto(self.last_ka, (ip, P_ANNOUNCE))
                             if onair:
@@ -344,6 +345,10 @@ class Lab:
         if self.onair_style == "a9":
             n = struct.unpack(">H", d[0x22:0x24])[0]
             return hdr(0x03, self.args.number, d[0x24:0x24 + n], sub=d[0x20])
+        if self.onair_style == "six":
+            # the six-channel ON AIR of the DJM-V10 era (dysentery): subtype 03, 0x11 bytes,
+            # F1-F4, five zeros, F5 F6, six zeros
+            return hdr(0x03, self.args.number, bytes(d[0x24:0x28]) + bytes(5) + bytes(2) + bytes(6), sub=0x03)
         return d
 
     def mixer_status_loop(self):
@@ -489,7 +494,8 @@ class Lab:
         found = []
         for i, t in enumerate(tries, 1):
             self.args.number, self.args.unicast, self.args.every, self.args.relay_onair = 33, True, 0.02, True
-            self.onair_style = "a9"
+            self.onair_style = t.get("onair", "a9")
+            self.args.relay_onair = self.onair_style is not None
             self.reactive, self.send_mixer_status, self.use_mixer_mac = t.get("reactive", False), t.get("status", False), t.get("mac", False)
             self.elected = 0
             with self.lock:
@@ -648,8 +654,8 @@ def main():
     if auto:
         log("test automatique : 2 essais de 30 s ; MONTE LES FADERS DES VOIES DES CDJ")
         Lab(args).start(flood=[
-            dict(reactive=True, text="A9 aux CDJ 50 fois/s + reponse IMMEDIATE a chaque annonce de la 2000"),
-            dict(reactive=True, status=True, text="pareil + l'A9 envoie aussi son etat de table aux CDJ"),
+            dict(reactive=True, onair="six", text="A9 aux CDJ 50 fois/s ; ON AIR envoye par l'A9 au FORMAT 6 VOIES (V10/A9)"),
+            dict(reactive=True, onair=None, text="A9 aux CDJ 50 fois/s ; l'A9 n'envoie AUCUN ON AIR, seul celui de la 2000"),
         ], seconds=30)
     else:
         Lab(args).start()
