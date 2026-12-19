@@ -7,13 +7,14 @@
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 /// A gap this long between two reads ends a run even when they follow on.
 const PAUSE: Duration = Duration::from_millis(1500);
-/// Runs idle this long are dropped, so the map stays small.
-const FORGET: Duration = Duration::from_secs(120);
+/// A player that has read nothing of a file for this long has stopped
+/// reading it: the run is logged and closed.
+const STOPPED: Duration = Duration::from_millis(400);
 
 #[derive(Debug, Clone)]
 struct Run {
@@ -24,9 +25,26 @@ struct Run {
     last: Instant,
 }
 
-#[derive(Debug, Default)]
+type Runs = Mutex<HashMap<(Ipv4Addr, PathBuf), (Run, u64)>>;
+
+#[derive(Debug)]
 pub(crate) struct ReadProbe {
-    runs: Mutex<HashMap<(Ipv4Addr, PathBuf), Run>>,
+    runs: Arc<Runs>,
+}
+
+impl Default for ReadProbe {
+    /// Starts the watcher that closes runs a player has stopped; it ends
+    /// with the probe.
+    fn default() -> Self {
+        let runs: Arc<Runs> = Arc::default();
+        let weak: Weak<Runs> = Arc::downgrade(&runs);
+        let _ = std::thread::Builder::new().name("touch-probe".into()).spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(100));
+            let Some(runs) = weak.upgrade() else { return };
+            Self::close_stopped(&runs, Instant::now());
+        });
+        Self { runs }
+    }
 }
 
 fn percent(at: u64, size: u64) -> f64 {
@@ -48,9 +66,8 @@ impl ReadProbe {
         let offset = u64::from(offset);
         let len = len as u64;
         let mut runs = self.runs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        runs.retain(|_, run| now.duration_since(run.last) < FORGET);
         let key = (from, file.to_path_buf());
-        if let Some(run) = runs.get_mut(&key) {
+        if let Some((run, _)) = runs.get_mut(&key) {
             // A retransmit or a read that follows on extends the run.
             let follows = offset >= run.start && offset <= run.end;
             let gap = now.duration_since(run.last);
@@ -78,10 +95,23 @@ impl ReadProbe {
                 at_byte = offset,
                 at_pct = percent(offset, size),
                 size,
-                "touch probe: new file"
+                "touch probe: reading starts"
             );
         }
-        runs.insert(key, Run { start: offset, end: offset + len, reads: 1, began: now, last: now });
+        runs.insert(key, (Run { start: offset, end: offset + len, reads: 1, began: now, last: now }, size));
+    }
+
+    /// Logs and closes every run whose player has gone quiet on its file.
+    fn close_stopped(runs: &Runs, now: Instant) {
+        let mut runs = runs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        runs.retain(|(from, file), (run, size)| {
+            if now.duration_since(run.last) < STOPPED {
+                return true;
+            }
+            Self::summary(*from, file, run, *size);
+            tracing::debug!(player = %from, file = %short(file), at_pct = percent(run.end, *size), "touch probe: stopped");
+            false
+        });
     }
 
     fn summary(from: Ipv4Addr, file: &Path, run: &Run, size: u64) {
@@ -114,10 +144,19 @@ mod tests {
         let file = Path::new("/music/a.mp3");
         probe.read(player, file, 0, 1000, 10_000);
         probe.read(player, file, 1000, 1000, 10_000);
-        let run = probe.runs.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[&(player, file.to_path_buf())].clone();
+        let run = probe.runs.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[&(player, file.to_path_buf())].0.clone();
         assert_eq!((run.start, run.end, run.reads), (0, 2000, 2));
         probe.read(player, file, 7000, 1000, 10_000);
-        let run = probe.runs.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[&(player, file.to_path_buf())].clone();
+        let run = probe.runs.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[&(player, file.to_path_buf())].0.clone();
         assert_eq!((run.start, run.end, run.reads), (7000, 8000, 1));
+    }
+
+    #[test]
+    fn a_player_gone_quiet_has_its_run_closed() {
+        let probe = ReadProbe::default();
+        let player = Ipv4Addr::new(192, 168, 1, 183);
+        probe.read(player, Path::new("/music/b.aiff"), 0, 1000, 10_000);
+        ReadProbe::close_stopped(&probe.runs, Instant::now() + STOPPED);
+        assert!(probe.runs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty());
     }
 }
