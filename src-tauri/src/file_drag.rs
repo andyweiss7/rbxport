@@ -71,6 +71,7 @@ pub async fn drag_tracks(
 /// enough to start such a session. Runs on the main thread, from the
 /// session's end.
 #[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 fn release_mouse(window: &tauri::WebviewWindow) {
     use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
     let Ok(pointer) = window.ns_window() else {
