@@ -10,15 +10,12 @@ runs on macOS, Windows and Linux (on Windows, allow it through the firewall).
     python3 fake_a9.py --ip 192.168.1.27 --unicast  # seen by the CDJs only
     python3 fake_a9.py --ip 192.168.1.27 --claim     # with the A9's power-on claims
 
-Opened with no option (a double-click), it runs the whole test by itself:
-three tries of 30 s, each broadcasting a keep-alive for number 33 disguised
-another way, to find one the CDJ-3000s take as a DJM-A9 while the real mixer
-takes it as its own (no "number in use" protest): the real mixer's keep-alive
-with only its compatibility byte (0x35) set as an A9's; an A9 carrying the
-real mixer's IP and MAC; an A9 carrying its MAC and this computer's IP.
-The CDJs only take an A9 they hear broadcast: the unicast tries got no audio
-unless a broadcast had come shortly before. Timing always comes from here.
-It stays silent outside the tries.
+Opened with no option (a double-click), it runs the whole test by itself,
+with the real mixer unplugged from the link: this computer is then the only
+mixer, a DJM-A9 numbered 33 that also shows ON AIR on channels 2 and 3, for
+60 s. (With the real mixer on the link, every disguise was refused: the CDJs
+only take an A9 they hear broadcast, and the real mixer protests at any
+broadcast 33 from another address and re-joins the link over and over.)
 Touch the waveforms on both CDJs during each try. Ctrl+C to stop early. Each player's touch audio is written to touch_<player>.wav
 next to the script, and every line is also written to fake_a9.log.
 
@@ -366,6 +363,38 @@ class Lab:
                         log(">>> sound from player %d: recording touch_%d.wav" % (dev, dev))
                     w.writeframes(pcm)
 
+    def onair_loop(self):
+        """ON AIR as the mixer sends it (kind 03 on 50001, broadcast), channels from --onair."""
+        while self.run:
+            time.sleep(0.2)
+            if self.posing and self.args.onair:
+                flags = [1 if ch in self.args.onair else 0 for ch in (1, 2, 3, 4)]
+                self.beat.sendto(hdr(0x03, self.args.number, bytes(flags) + bytes(5), sub=2), (self.bcast, P_BEAT))
+
+    def solo(self, seconds):
+        """The real mixer off the link: this computer is the only mixer, a DJM-A9 numbered 33."""
+        real = self.devices.get(self.args.number)
+        if real and "A9" not in real[0]:
+            log("ATTENTION : la vraie table (%s, %s) est encore sur le reseau ! Debranche son cable reseau, "
+                "attends 10 s et relance ce script." % (real[0], real[1]))
+            return
+        self.args.number, self.args.unicast, self.args.every, self.args.onair = 33, False, 1.5, [2, 3]
+        with self.lock:
+            self.total, self.protests = {}, 0
+        log("=" * 70)
+        log("ESSAI UNIQUE (%d s) : ce PC est la seule table du reseau, une DJM-A9, et allume ON AIR des voies 2 et 3" % seconds)
+        log("PENDANT CET ESSAI : 1) TOUCHE LES WAVEFORMS DES DEUX CDJ, PLUSIEURS FOIS  2) REGARDE SI ON AIR S'ALLUME SUR LES DEUX CDJ ET RESTE ALLUME")
+        log("=" * 70)
+        self.posing = True
+        self.claims()
+        time.sleep(seconds)
+        self.posing = False
+        with self.lock:
+            got, protests = dict(self.total), self.protests
+        log("=" * 70)
+        log("RESULTAT : son des CDJ %s, protestations %d" % (got or "AUCUN", protests))
+        log("termine : rebranche la table, envoie fake_a9.log et dis si ON AIR etait allume et stable sur les deux CDJ")
+
     def report_loop(self):
         while self.run:
             time.sleep(5)
@@ -436,15 +465,18 @@ class Lab:
                 % (i, text, got or "AUCUN", protests, talk))
         log("termine : envoie fake_a9.log, et dis pour chaque essai si ON AIR clignotait et si rbxport gardait la table")
 
-    def start(self, phases=None, seconds=30, variants=None):
+    def start(self, phases=None, seconds=30, variants=None, solo=False):
         log("fake DJM-A9 #%d on %s (mac %s), broadcast %s; variant gen=%02x kind=%02x caps=%02x every=%.1fs%s"
             % (self.args.number, self.args.ip, self.mac.hex(":"), self.bcast, self.args.gen, self.args.kind,
                self.args.caps, self.args.every, ", NO timing" if self.args.no_timing else ""))
         for f in (self.announce_loop, self.hear_announce, self.hear_status, self.hear_beat, self.timing_loop,
-                  self.hear_touch, self.report_loop):
+                  self.hear_touch, self.report_loop, self.onair_loop):
             threading.Thread(target=f, daemon=True).start()
         try:
-            if variants:
+            if solo:
+                time.sleep(5)  # hear the devices first, silent
+                self.solo(seconds)
+            elif variants:
                 time.sleep(5)  # hear the devices first, silent
                 self.variants(variants, seconds)
             elif phases:
@@ -477,6 +509,8 @@ def main():
     a.add_argument("--unicast", action="store_true", help="announce the DJM-A9 to the CDJ-3000s only, not to the whole link")
     a.add_argument("--clone", action="store_true", help="put the real mixer's IP and MAC in the A9's keep-alive")
     a.add_argument("--relay-onair", action="store_true", help="send the real mixer's ON AIR packets again from this computer")
+    a.add_argument("--onair", type=lambda v: [int(c) for c in v.split(",")], default=[],
+                   help="channels to show ON AIR, e.g. 2,3 (only with the real mixer off the link)")
     a.add_argument("--no-timing", action="store_true", help="send no timing: see whether a touch alone sends anything")
     a.add_argument("--seconds", type=int, default=30, help="length of each try in the automatic run")
     auto = len(sys.argv) == 1  # opened by a double-click: the whole test, by itself
@@ -486,15 +520,8 @@ def main():
     if not args.ip:
         args.ip = find_ip()
     if auto:
-        log("test automatique : 3 essais de %d s, annonces a tout le reseau, chacune deguisee autrement" % args.seconds)
-        Lab(args).start(variants=[
-            {"text": "copie exacte de l'annonce de la table, seul l'octet de compatibilite change",
-             "copy": True, "every": 1.0},
-            {"text": "DJM-A9 avec l'adresse IP et MAC de la table",
-             "copy": False, "ip": "mixer", "mac": "mixer", "every": 1.0},
-            {"text": "DJM-A9 avec la MAC de la table et l'IP de ce PC",
-             "copy": False, "ip": "own", "mac": "mixer", "every": 1.0, "relay": True},
-        ], seconds=args.seconds)
+        log("test automatique : la vraie table DEBRANCHEE du reseau, ce PC seule table (DJM-A9), 60 s")
+        Lab(args).start(solo=True, seconds=60)
     else:
         Lab(args).start()
 
