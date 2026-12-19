@@ -29,3 +29,11 @@ cargo build -p rbl-deck --no-default-features
 
 The `rubberband` feature is on by default. With it off, `MASTER TEMPO` falls
 back to the WSOLA backend and key shifting is not offered.
+
+## cyanbox
+
+LINK CUE's decisions in `crates/rbl-link/src/cue.rs` (when a computer asks a
+mixer to take over, to go on, or sends nothing) are adapted from
+[cyanbox](https://github.com/cyanreg/cyanbox)'s `src/link/cue.c`, Copyright ©
+2026, Lynne, under the BSD 2-clause license. Its notice is in
+[`docs/licenses/cyanbox.txt`](docs/licenses/cyanbox.txt).

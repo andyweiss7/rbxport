@@ -2000,5 +2000,6 @@
   "the track disappeared during relocation": "Le morceau a disparu pendant la relocalisation.",
   "unsafe analysis file location": "L’emplacement du fichier d’analyse n’est pas sûr.",
   "{error}. Analysis rollback also failed: {restore}": "{error}. La restauration de l’analyse a également échoué : {restore}",
-  "{path} is not an absolute file path": "{path} n’est pas un chemin de fichier absolu."
+  "{path} is not an absolute file path": "{path} n’est pas un chemin de fichier absolu.",
+  "LINK CUE (mixer headphones)": "LINK CUE (casque de la table de mixage)"
 }

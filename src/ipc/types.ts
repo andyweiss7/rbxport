@@ -1732,7 +1732,7 @@ export interface LinkPlayer {
   sync: boolean;
   /** The player is sitting at its cue point (play state Cued or Cuing). */
   cued: boolean;
-  /** The mixer's Link Cue button. Always false; the backend cannot reach it yet. */
+  /** The mixer's LINK CUE button, from the timing packets it sends us on UDP 50004. */
   linkCue: boolean;
   /** The player has mounted the library, so a track can be sent to it. */
   mounted: boolean;

@@ -491,6 +491,13 @@ impl Beacon {
         self.status_port
     }
 
+    /// Whether an address is a device on the link, for a service that
+    /// answers only those (LINK CUE).
+    pub fn known_devices(&self) -> crate::cue::KnownDevice {
+        let shared = Arc::clone(&self.shared);
+        Arc::new(move |address| shared.lock().players.values().any(|p| p.address == address))
+    }
+
     /// Every player heard from, in device-number order.
     pub fn players(&self) -> Vec<Player> {
         let mut players: Vec<Player> = self.shared.lock().players.values().cloned().collect();

@@ -157,6 +157,7 @@ impl Preview {
         // device yet: reading it off a running deck engine left a preview
         // started before any deck at full level.
         self.player.set_device(decks.device());
+        self.player.set_link_cue(decks.link_cue());
         self.player.set_wish(decks.wish());
         self.player.set_master_level(decks.master_level());
         self.player.set_limiter(decks.limiter());

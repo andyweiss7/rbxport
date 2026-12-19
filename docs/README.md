@@ -27,6 +27,7 @@ Commands in these guides run from the repository root unless stated otherwise.
 - [USB export](user/usb-export.md): compatibility conversion and playlist cleanup.
 - [Backups](user/backups.md): backup contents, storage, and restoration.
 - [Waveform scrubbing](user/waveform-scrubbing.md): drag behavior and its audio filter.
+- [LINK CUE](user/link-cue.md): hearing the computer's decks and preview in a DJM's headphone cue.
 - [AppleScript](user/applescript.md): macOS automation, objects, commands, and examples.
 - [Linux](user/linux.md): starting a library from scratch without rekordbox, importing, and exporting to a USB stick.
 - [Homebrew](user/homebrew.md): installing and removing RBXport on macOS with a cask.

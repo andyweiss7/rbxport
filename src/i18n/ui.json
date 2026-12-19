@@ -676,6 +676,7 @@
   "LEFT",
   "LINK",
   "LINK CUE",
+  "LINK CUE (mixer headphones)",
   "LINK could not be turned on.",
   "LINK is not running.",
   "LINK is off, so no player can be told to load a track.",

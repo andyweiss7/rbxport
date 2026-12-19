@@ -2001,5 +2001,6 @@
   "the track disappeared during relocation": "Yeniden konumlandırma sırasında parça kayboldu.",
   "unsafe analysis file location": "Analiz dosyasının konumu güvenli değil.",
   "{error}. Analysis rollback also failed: {restore}": "{error}. Analiz de geri yüklenemedi: {restore}",
-  "{path} is not an absolute file path": "{path} mutlak bir dosya yolu değil."
+  "{path} is not an absolute file path": "{path} mutlak bir dosya yolu değil.",
+  "LINK CUE (mixer headphones)": "LINK CUE (mixer headphones)"
 }

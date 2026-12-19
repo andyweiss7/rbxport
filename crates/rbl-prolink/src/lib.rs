@@ -16,6 +16,8 @@
 //! Nothing in this crate opens a socket; it is encoding and decoding only, so
 //! it can be tested exhaustively without a network.
 
+pub mod cue;
+
 use std::net::Ipv4Addr;
 
 use serde::Deserialize;

@@ -24,6 +24,7 @@ pub mod beacon;
 mod interface_mode;
 pub mod blobs;
 pub mod catalog;
+pub mod cue;
 pub mod files;
 pub mod join;
 pub mod watch;
@@ -35,6 +36,7 @@ use rbl_dbserver::session::CatalogHandler;
 use rbl_index::Library;
 
 pub use beacon::{LinkState, Player};
+pub use cue::{CueService, CueSource, CueState, LinkCue};
 pub use catalog::{IndexCatalog, KeyNotation, KeyOrder, Played, Source};
 pub use rbl_dbserver::catalog::{ArtistRole, Edit, HotCueColour, PlayerCue, RootCategory, Sort, TrackColumn};
 pub use rbl_prolink::DeviceType;
@@ -171,6 +173,8 @@ pub struct Snapshot {
     /// The players that have mounted the library, by address: the ones a
     /// track can be sent to.
     pub mounted: Vec<Ipv4Addr>,
+    /// LINK CUE: the mixer answered and its button.
+    pub cue: CueState,
 }
 
 /// A running link export: the beacon and both servers, bound.
@@ -180,6 +184,8 @@ pub struct LinkExport {
     database: rbl_dbserver::net::Bound,
     files: rbl_nfs::net::Bound,
     catalog: Arc<IndexCatalog>,
+    /// LINK CUE's port, once `start_cue` has bound it.
+    cue: Option<(cue::CueService, Arc<LinkCue>)>,
 }
 
 struct Facts {
@@ -308,7 +314,30 @@ impl LinkExport {
             database,
             files,
             catalog,
+            cue: None,
         })
+    }
+
+    /// Binds LINK CUE's port (`rbl_prolink::cue::PORT_CUE` on a real link)
+    /// on the session's address and answers mixers on the link from `cue`'s
+    /// source, at `mixer_port`. A port that cannot be bound leaves LINK
+    /// export running without it: the library is still served.
+    pub fn start_cue(&mut self, cue: Arc<LinkCue>, port: u16, mixer_port: u16) -> std::io::Result<u16> {
+        if let Some((service, _)) = self.cue.take() {
+            service.stop();
+        }
+        let service = cue::CueService::start(
+            Arc::clone(&cue),
+            self.interface.address,
+            port,
+            mixer_port,
+            rbl_prolink::REKORDBOX_NAME.to_owned(),
+            self.beacon.number_cell(),
+            self.beacon.known_devices(),
+        )?;
+        let bound = service.port();
+        self.cue = Some((service, cue));
+        Ok(bound)
     }
 
     /// The beacon's announce and status ports, as bound.
@@ -324,6 +353,7 @@ impl LinkExport {
             master: self.beacon.master_state(),
             link: self.beacon.link_state(),
             mounted: self.files.mounted_hosts(),
+            cue: self.cue.as_ref().map(|(_, cue)| cue.state()).unwrap_or_default(),
         }
     }
 
@@ -413,6 +443,9 @@ impl LinkExport {
     /// flag it polls, so this needs nothing from the network and returns
     /// even after the interface has lost its address.
     pub fn stop(self) {
+        if let Some((service, _)) = self.cue {
+            service.stop();
+        }
         self.beacon.stop();
         self.database.shutdown();
         self.files.shutdown();

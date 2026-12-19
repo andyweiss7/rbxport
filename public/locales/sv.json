@@ -1998,5 +1998,6 @@
   "the track disappeared during relocation": "Spåret försvann under omlokaliseringen.",
   "unsafe analysis file location": "Analysfilens plats är inte säker.",
   "{error}. Analysis rollback also failed: {restore}": "{error}. Det gick inte heller att återställa analysen: {restore}",
-  "{path} is not an absolute file path": "{path} är inte en absolut filsökväg."
+  "{path} is not an absolute file path": "{path} är inte en absolut filsökväg.",
+  "LINK CUE (mixer headphones)": "LINK CUE (mixer headphones)"
 }

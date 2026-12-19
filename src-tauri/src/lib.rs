@@ -38,6 +38,7 @@ mod diagnostics;
 mod explorer;
 mod device_library;
 mod link;
+mod link_cue;
 mod rx3_link;
 mod network_labels;
 pub mod logging;
@@ -543,6 +544,8 @@ pub fn run() {
                 });
                 app.manage(mounts);
             }
+            // Before the menu, whose check mark reads it.
+            crate::link_cue::restore(app.handle());
             app.set_menu(crate::menu::build(app.handle())?)?;
             // Windows: paths of files dropped from Explorer onto a playlist.
             #[cfg(windows)]

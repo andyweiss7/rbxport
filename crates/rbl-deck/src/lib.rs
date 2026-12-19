@@ -37,6 +37,8 @@ mod limiter;
 mod metronome;
 mod meter;
 mod mixer;
+mod paced;
+pub use paced::{PacedSink, PACED_SAMPLE_RATE};
 #[cfg(feature = "rubberband")]
 mod rubberband;
 mod scrub;

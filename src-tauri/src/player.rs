@@ -175,6 +175,9 @@ pub struct Player {
     /// devices, and rebuilding costs nothing anyone hears — the decks are
     /// reloaded from where they were.
     device: Mutex<Option<String>>,
+    /// Whether the audio goes to a mixer's LINK CUE (`crate::link_cue`)
+    /// rather than to `device`. Like the device, a change drops the engine.
+    link_cue: std::sync::atomic::AtomicBool,
     /// The sample rate and buffer size the interface asked for. Like the
     /// device, a change drops the engine and the next play opens with it.
     wish: Mutex<StreamWish>,
@@ -200,6 +203,9 @@ impl Default for Player {
     /// A player on the system's audio output.
     fn default() -> Self {
         Self::with_sink(Box::new(|render, device, wish| {
+            if device.as_deref() == Some(crate::link_cue::DEVICE) {
+                return Ok(crate::link_cue::bus().open(render) as Arc<dyn Sink>);
+            }
             Ok(Arc::new(rbl_deck::CpalSink::open_with(render, device, wish)?) as Arc<dyn Sink>)
         }))
     }
@@ -217,6 +223,7 @@ impl Player {
             loaded_tracks: Mutex::new(std::collections::HashMap::new()),
             loaded_sources: Mutex::new(std::collections::HashMap::new()),
             device: Mutex::new(None),
+            link_cue: std::sync::atomic::AtomicBool::new(false),
             wish: Mutex::new(StreamWish::default()),
             metronome: Mutex::new((rbl_deck::ClickSound::Two, rbl_deck::ClickVolume::Large)),
             limiter: Mutex::new(LimiterDto {
@@ -286,7 +293,11 @@ impl Player {
                 emit_deck_event(&handle, &event);
             }
         });
-        let device = self.device.lock().clone();
+        let device = if self.link_cue() {
+            Some(crate::link_cue::DEVICE.to_owned())
+        } else {
+            self.device.lock().clone()
+        };
         let wish = *self.wish.lock();
         let engine = Engine::with_sink(|render| (self.open_sink)(render, device, wish), &events).map_err(|e| {
             AppError::new(ErrorKind::Internal, "The audio device could not be opened.")
@@ -373,6 +384,20 @@ impl Player {
 
     pub fn device(&self) -> Option<String> {
         self.device.lock().clone()
+    }
+
+    /// Sends the audio to a mixer's LINK CUE, or back to the device. Takes
+    /// effect on the next thing played, as `set_device` does; true when an
+    /// engine was dropped for it.
+    pub fn set_link_cue(&self, on: bool) -> bool {
+        if self.link_cue.swap(on, std::sync::atomic::Ordering::SeqCst) == on {
+            return false;
+        }
+        self.engine.lock().take().is_some()
+    }
+
+    pub fn link_cue(&self) -> bool {
+        self.link_cue.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// The rate and buffer size to open the device with. A change drops the

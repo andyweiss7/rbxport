@@ -2001,5 +2001,6 @@
   "the track disappeared during relocation": "Skladba během přemístění zmizela.",
   "unsafe analysis file location": "Umístění souboru analýzy není bezpečné.",
   "{error}. Analysis rollback also failed: {restore}": "{error}. Selhalo i obnovení analýzy: {restore}",
-  "{path} is not an absolute file path": "{path} není absolutní cesta k souboru."
+  "{path} is not an absolute file path": "{path} není absolutní cesta k souboru.",
+  "LINK CUE (mixer headphones)": "LINK CUE (mixer headphones)"
 }

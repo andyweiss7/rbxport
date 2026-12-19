@@ -97,11 +97,10 @@ pub struct PlayerDto {
     pub sync: bool,
     /// The player is sitting at its cue point (play state Cued or Cuing).
     pub cued: bool,
-    /// The mixer's Link Cue button. Always false: it rides in the Touch Audio
-    /// timing packet (kind 0x20, byte 0x28) on UDP 50004, which a mixer only
-    /// unicasts to a device that asked for it with bit 5 of status byte 0xcd —
-    /// past the 0x38 our status packet is. Reaching it means binding 50004 and
-    /// growing that packet, not wiring up a field.
+    /// The mixer's LINK CUE button, from the timing packet (kind 0x20, byte
+    /// 0x28) it sends us on UDP 50004 (`rbl_link::cue`). A mixer sends one
+    /// to computers 17 and 18 without being asked, so this is false only for
+    /// a mixer that takes no audio from computers, or before it is heard.
     pub link_cue: bool,
     /// The player has mounted the library: a track can be sent to it.
     /// rekordbox refuses a drag to a player until then.
@@ -520,7 +519,7 @@ impl Session {
         let unsupported_command_reporter = Arc::new(|transaction, command, player| {
             crate::sentry::capture_unsupported_link_database_command(transaction, command, player);
         });
-        let export = LinkExport::start_with_unsupported_command_reporter(
+        let mut export = LinkExport::start_with_unsupported_command_reporter(
             source,
             chosen,
             Ports::REKORDBOX,
@@ -528,6 +527,12 @@ impl Session {
             state.link_played(),
         )
         .map_err(|e| e.to_string())?;
+        // LINK CUE's port. Without it LINK still serves the library, so a
+        // port held elsewhere (rekordbox) is a warning, not a failure.
+        let cue_port = rbl_prolink::cue::PORT_CUE;
+        if let Err(error) = export.start_cue(crate::link_cue::shared(), cue_port, cue_port) {
+            tracing::warn!(%error, port = cue_port, "LINK CUE port not bound; LINK CUE unavailable");
+        }
         let rx3_activation = match rx3 {
             Some(rx3) => match rx3.activate() {
                 Ok(activation) => Some(activation),
@@ -791,6 +796,7 @@ mod rx3_interface_tests {
             master: MasterState::default(),
             link: LinkState::Up { number: 17 },
             mounted: vec![address],
+            cue: rbl_link::CueState::default(),
         };
 
         let shown = players(None, &snapshot);
@@ -824,6 +830,7 @@ mod rx3_interface_tests {
             master: MasterState::default(),
             link: LinkState::Up { number: 17 },
             mounted: vec![address],
+            cue: rbl_link::CueState::default(),
         };
 
         let shown = players(None, &snapshot);
@@ -856,7 +863,7 @@ fn players(library: Option<&rbl_index::Library>, snapshot: &Snapshot) -> Vec<Pla
             master: player.master,
             sync: player.sync,
             cued: player.cued,
-            link_cue: false,
+            link_cue: snapshot.cue.on && snapshot.cue.mixer == Some(player.number),
             mounted: snapshot.mounted.contains(&player.address),
         })
         .collect()

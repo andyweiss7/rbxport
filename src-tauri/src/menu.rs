@@ -20,7 +20,7 @@ use std::{
 };
 
 use tauri::menu::{
-    AboutMetadata, Menu, MenuItemBuilder, MenuItemKind, PredefinedMenuItem, Submenu, SubmenuBuilder,
+    AboutMetadata, CheckMenuItemBuilder, Menu, MenuItemBuilder, MenuItemKind, PredefinedMenuItem, Submenu, SubmenuBuilder,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
@@ -378,6 +378,14 @@ fn build_with_labels<R: Runtime>(
                 released,
             )
             .build(app)?,
+        )
+        .separator()
+        .item(
+            // rekordbox's Link Monitor: the decks and the preview heard in
+            // the DJM's headphone cue rather than on the computer.
+            &CheckMenuItemBuilder::with_id(crate::link_cue::MENU_ID, label(labels, LINK_CUE_LABEL))
+                .checked(crate::link_cue::is_on())
+                .build(app)?,
         )
         .separator()
         .item(
@@ -777,11 +785,31 @@ pub fn set_keyboard_capture<R: Runtime>(app: AppHandle<R>, active: bool) -> Resu
     apply_menu_labels(&app, labels, released)
 }
 
+/// The LINK CUE item's label key.
+pub const LINK_CUE_LABEL: &str = "LINK CUE (mixer headphones)";
+
+/// Puts the LINK CUE item's check mark where LINK CUE is. A menu not built
+/// yet reads it at its build.
+pub fn set_link_cue_checked<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    let Some(menu) = app.menu() else { return };
+    let item = menu.items().ok().into_iter().flatten().find_map(|kind| match kind {
+        MenuItemKind::Submenu(sub) => sub.get(crate::link_cue::MENU_ID),
+        _ => None,
+    });
+    if let Some(MenuItemKind::Check(check)) = item {
+        let _ = check.set_checked(on);
+    }
+}
+
 /// Handles a menu click.
 ///
 /// Anything the shell can do itself is done here; everything else goes to the
 /// frontend as one event carrying the item's id.
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    if id == crate::link_cue::MENU_ID {
+        crate::link_cue::toggle(app);
+        return;
+    }
     if id == "fullscreen" {
         if let Some(window) = app.get_webview_window("main") {
             let full = window.is_fullscreen().unwrap_or(false);
