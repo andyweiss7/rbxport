@@ -57,7 +57,7 @@ import { ColumnMenu } from "./ColumnMenu";
 import { createDragAutoscroll } from "@/lib/dragAutoscroll";
 
 /** How long a drag rests at the top or bottom of the rows before they scroll. */
-const DRAG_AUTOSCROLL_DWELL_MS = 350;
+const DRAG_AUTOSCROLL_DWELL_MS = 700;
 import { setRowDragImage } from "./dragGhost";
 import { keyMap } from "@/lib/keyPresets";
 import { detectPlatform, dispatch, isTyping, type Action } from "@/lib/shortcuts";
@@ -1851,6 +1851,8 @@ export const TrackTable = memo(function TrackTable({
         if (!scroller) return false;
         const before = scroller.scrollTop;
         scroller.scrollTop = before + dy;
+        // Ours: the lock below follows it.
+        lockedTop.current = scroller.scrollTop;
         return scroller.scrollTop !== before;
       },
       // Each step moves the line with it, so it stays under the pointer. In
@@ -1863,6 +1865,24 @@ export const TrackTable = memo(function TrackTable({
     ),
   );
   useEffect(() => () => autoscroll.stop(), [autoscroll]);
+
+  // While tracks are dragged the list holds still: WebKit scrolls a list
+  // under a native drag that nears its edge, and a track on its way to a
+  // CDJ in the LINK strip below crosses the bottom edge. Only the dwell
+  // autoscroll above (a reorder that rests at the edge) moves it.
+  const lockedTop = useRef<number | null>(null);
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const hold = () => {
+      const top = lockedTop.current;
+      if (top !== null && carrying.current !== null && Math.abs(scroller.scrollTop - top) >= 1) {
+        scroller.scrollTop = top;
+      }
+    };
+    scroller.addEventListener("scroll", hold);
+    return () => scroller.removeEventListener("scroll", hold);
+  }, []);
 
   const nativeDrag = useRef(false);
   const dragGeneration = useRef(0);
@@ -1879,6 +1899,7 @@ export const TrackTable = memo(function TrackTable({
   useEffect(() => clearGrace, [clearGrace]);
   const finishDraggingTracks = useEventCallback(() => {
     autoscroll.stop();
+    lockedTop.current = null;
     clearGrace();
     carrying.current = null;
     nativeDrag.current = false;
@@ -1938,6 +1959,7 @@ export const TrackTable = memo(function TrackTable({
         item.index < index && item.index < view.count && view.rowAt(item.index)?.id === row.id);
       setDragSourceKey(copyAbove ? `${row.id}#${String(slot)}` : row.id);
       carrying.current = selection.ids.has(row.id) ? [...selection.ids] : [row.id];
+      lockedTop.current = scrollRef.current?.scrollTop ?? null;
       startDragOut(row, index);
       if (!nativeTrackDragging()) return false;
       nativeDrag.current = true;

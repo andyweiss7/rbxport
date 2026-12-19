@@ -1248,6 +1248,7 @@ fn hear_player_status(
             last_seen: Instant::now(),
         }
     });
+    log_touch_flags(state.device_id, packet);
     let loaded = from_us.then_some(state.track_id);
     let cued = matches!(state.play_state, PlayState::Cued | PlayState::Cuing);
     if player.loaded != loaded {
@@ -1457,6 +1458,26 @@ fn is_timeout(error: &io::Error) -> bool {
     )
 }
 
+
+/// Logs byte `0xcd` of a player's status when it changes: its bit 5 says
+/// whether the player streams touch audio (Deep Symmetry's
+/// `touch_audio.adoc`; bit 0x10 by cyanbox's reading), which the LINK CUE
+/// touch relay needs to see on real hardware.
+fn log_touch_flags(number: u8, packet: &[u8]) {
+    static SEEN: std::sync::OnceLock<parking_lot::Mutex<std::collections::HashMap<u8, Option<u8>>>> =
+        std::sync::OnceLock::new();
+    let flags = packet.get(0xcd).copied();
+    let mut seen = SEEN.get_or_init(Default::default).lock();
+    if seen.get(&number) != Some(&flags) {
+        seen.insert(number, flags);
+        tracing::info!(
+            number,
+            len = packet.len(),
+            flags_cd = ?flags.map(|f| format!("{f:#04x}")),
+            "touch relay: player status byte 0xcd"
+        );
+    }
+}
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod all_in_one_tests {

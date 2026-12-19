@@ -147,4 +147,49 @@ describe("createDragAutoscroll with a dwell", () => {
       vi.useRealTimers();
     }
   });
+
+  it("waits for a pointer moving along the edge to stop", () => {
+    vi.useFakeTimers();
+    try {
+      const moves: number[] = [];
+      const scroller = createDragAutoscroll(() => ({ top: 0, bottom: 300 }), (dy) => { moves.push(dy); return true; }, undefined, 700);
+      for (let t = 0; t < 10; t += 1) {
+        scroller.move(10 + t * 20, 290);
+        vi.advanceTimersByTime(200);
+      }
+      expect(moves).toEqual([]);
+      vi.advanceTimersByTime(700);
+      expect(moves.length).toBeGreaterThan(0);
+      scroller.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the bottom still once the pointer has been below the list, until it comes back up", () => {
+    vi.useFakeTimers();
+    try {
+      const moves: number[] = [];
+      const scroller = createDragAutoscroll(() => ({ top: 0, bottom: 300 }), (dy) => { moves.push(dy); return true; }, undefined, 700);
+      // Out to a player below, then back to the bottom edge and resting.
+      scroller.move(10, 350);
+      scroller.stop();
+      scroller.move(10, 290);
+      vi.advanceTimersByTime(3000);
+      expect(moves).toEqual([]);
+      // The top edge still works.
+      scroller.move(10, 5);
+      vi.advanceTimersByTime(800);
+      expect(moves.some((dy) => dy < 0)).toBe(true);
+      // Back up past the bottom zone: the bottom works again.
+      moves.length = 0;
+      scroller.move(10, 150);
+      scroller.move(10, 290);
+      vi.advanceTimersByTime(800);
+      expect(moves.some((dy) => dy > 0)).toBe(true);
+      scroller.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

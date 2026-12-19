@@ -28,6 +28,8 @@
 export const AUTOSCROLL_BORDER_PX = 30;
 export const AUTOSCROLL_MAX_STEP_PX = 50;
 export const AUTOSCROLL_REPEAT_MS = 100;
+/** With a dwell, a pointer that strays less than this from where it stopped is resting. */
+export const AUTOSCROLL_REST_PX = 6;
 
 /**
  * How far one drag move scrolls the rows: negative up, positive down, 0 when
@@ -69,17 +71,30 @@ export function createDragAutoscroll(
    */
   scrolled?: (clientX: number, clientY: number) => void,
   /**
-   * How long the pointer must stay in a zone before the list starts to move.
+   * How long the pointer must rest in a zone before the list starts to move.
    * A drag on its way out of the list (to a player below it) crosses the
-   * bottom zone without stopping, and should not scroll the list behind it.
+   * bottom zone without stopping, and should not scroll the list behind it;
+   * once it has left below, the bottom zone waits for it to come back up.
    */
   dwellMs = 0,
 ): DragAutoscroll {
   let at: { x: number; y: number } | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  /** When the pointer entered the zone it is in; null outside both. */
-  let zoneSince: number | null = null;
+  /** With a dwell: where the pointer stopped in a zone, null while it moves or is outside. */
+  let anchor: { x: number; y: number } | null = null;
+  /** With a dwell: the pointer has rested long enough, and the list scrolls while it stays in the zone. */
+  let armed = false;
+  /**
+   * With a dwell: the pointer went below the list (to a player under it), so
+   * the bottom zone stays still until it comes back up above that zone: a
+   * track carried to a CDJ, or back from one, never scrolls the list.
+   */
+  let leftBelow = false;
 
+  const cancel = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
   /** One step at the last position; true when it scrolled. */
   const step = () => {
     const box = rows();
@@ -101,28 +116,42 @@ export function createDragAutoscroll(
       at = { x, y };
       if (dwellMs > 0) {
         const box = rows();
-        const inZone = box !== null && autoscrollStep(y, box.top, box.bottom) !== 0;
-        if (!inZone) {
-          // Out of the zone: forget it, and a pending start with it.
-          if (zoneSince !== null && timer !== null) clearTimeout(timer);
-          if (zoneSince !== null) timer = null;
-          zoneSince = null;
+        if (box !== null && y > box.bottom) leftBelow = true;
+        if (box !== null && y < box.bottom - AUTOSCROLL_BORDER_PX) leftBelow = false;
+        const inside = box !== null && y >= box.top && y <= box.bottom;
+        const dy = inside ? autoscrollStep(y, box.top, box.bottom) : 0;
+        if (dy === 0 || (dy > 0 && leftBelow)) {
+          // Out of the zones: forget them, and a pending start with them.
+          cancel();
+          anchor = null;
+          armed = false;
           return;
         }
-        if (zoneSince === null) {
-          zoneSince = Date.now();
-          if (timer === null) timer = setTimeout(repeat, dwellMs);
+        if (!armed) {
+          // Only a pointer that stops at the edge scrolls: one passing
+          // through (to a player below the list) keeps moving.
+          const strayed = anchor === null
+            || Math.abs(x - anchor.x) > AUTOSCROLL_REST_PX
+            || Math.abs(y - anchor.y) > AUTOSCROLL_REST_PX;
+          if (strayed) {
+            anchor = { x, y };
+            cancel();
+            timer = setTimeout(() => {
+              timer = null;
+              armed = true;
+              repeat();
+            }, dwellMs);
+          }
           return;
         }
-        if (Date.now() - zoneSince < dwellMs) return;
       }
       if (moved && step() && timer === null) timer = setTimeout(repeat, AUTOSCROLL_REPEAT_MS);
     },
     stop() {
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
+      cancel();
       at = null;
-      zoneSince = null;
+      anchor = null;
+      armed = false;
     },
   };
 }
