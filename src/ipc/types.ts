@@ -489,6 +489,13 @@ export interface Backend {
    * does not sink the rest.
    */
   importFolder(): Promise<ImportReport | null>;
+  /**
+   * The picker behind {@link importFiles} and {@link importFolder}, without
+   * the import: audio files, or folders when `folders`, or `null` when
+   * cancelled. The right-click Add Tracks… and Add Folder… import what it
+   * returns where they were asked.
+   */
+  pickImportPaths(folders: boolean): Promise<string[] | null>;
   /** Adds these files to the library: the Explorer's Import To Collection. */
   importPaths(paths: string[]): Promise<ImportReport>;
   /** The audio files an import of these paths would take, folders walked, none imported. */

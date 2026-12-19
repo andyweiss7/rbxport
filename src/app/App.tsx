@@ -1535,6 +1535,22 @@ function AppBody() {
     else importDroppedPathsTo(target, paths);
   }, [importDroppedPathsToCollection, importDroppedPathsTo]);
 
+  /** Right-click Add Tracks… / Add Folder…: a playlist gets the picked
+   * tracks after they are imported; the Playlists heading imports them into
+   * the Collection only. */
+  const addTracksFromMenu = useCallback(async (node: Pick<TreeNode, "id" | "kind">, folders: boolean) => {
+    if (!requireImportReady()) return;
+    if (readOnly) {
+      refuse(refusal(advancedPrefs.protectLibrary));
+      return;
+    }
+    const backend = await getBackend();
+    const paths = await backend.pickImportPaths(folders);
+    if (paths === null) return;
+    if (node.kind === "playlist") importDroppedPathsTo(node.id, paths);
+    else importDroppedPathsToCollection(paths);
+  }, [requireImportReady, readOnly, refuse, advancedPrefs.protectLibrary, importDroppedPathsTo, importDroppedPathsToCollection]);
+
   const importDroppedFilesTo = useCallback(
     (target: string, files: File[]) => {
       if (!requireImportReady()) return;
@@ -1566,6 +1582,14 @@ function AppBody() {
         ? undefined
         : (files: File[]) => importDroppedFilesTo(selectedNode?.kind === "playlist" ? selectedNode.id : "all", files),
     [canDropCollectionFiles, selectedNode, importDroppedFilesTo],
+  );
+  /** The same, from a right click on the list's empty space. */
+  const addIntoOpen = useMemo(
+    () =>
+      importDroppedFilesIntoOpen === undefined
+        ? undefined
+        : (folders: boolean) => void addTracksFromMenu(selectedNode?.kind === "playlist" ? selectedNode : { id: "all", kind: "allTracks" }, folders),
+    [importDroppedFilesIntoOpen, selectedNode, addTracksFromMenu],
   );
 
   /**
@@ -3563,7 +3587,7 @@ function AppBody() {
     deviceLibraryErrors: deviceLibraries.errors,
     showCounts: viewPrefs.playlistCounts, onOpenSync: openSyncManager,
     onCreateSmartPlaylist: createSmartPlaylistIn, onEditSmartPlaylist: editSmartPlaylist,
-    onAddArtwork: addPlaylistArtwork, onAddToShortcut: addToShortcut, onSortItems: sortItems,
+    onAddArtwork: addPlaylistArtwork, onAddTracks: (node: TreeNode, folders: boolean) => void addTracksFromMenu(node, folders), onAddToShortcut: addToShortcut, onSortItems: sortItems,
     onDeviceCreate: createOnDevice, onDeviceRename: renameOnDevice,
     onDeviceDelete: deleteOnDevice, onDeviceImport: importFromDevice,
     onEjectDevice: ejectDevice,
@@ -3572,7 +3596,7 @@ function AppBody() {
     draggedTracks, addDraggedTo, addDraggedToDevice, exportDraggedTo, readOnly, canDropCollectionFiles, importDroppedFilesTo, importExplorerFolder, exportPlaylist, menuDevices, exportPlaylistFile,
     createPlaylistIn, createFolderIn, deleteNode, renameNode, moveNode, expandNode, deviceLibraries.errors,
     viewPrefs.playlistCounts, openSyncManager, createSmartPlaylistIn, editSmartPlaylist,
-    addPlaylistArtwork, addToShortcut, sortItems, createOnDevice, renameOnDevice, deleteOnDevice,
+    addPlaylistArtwork, addTracksFromMenu, addToShortcut, sortItems, createOnDevice, renameOnDevice, deleteOnDevice,
     importFromDevice, ejectDevice, ejectingDeviceId, syncing,
     exportRunning,
   ]);
@@ -3806,6 +3830,7 @@ function AppBody() {
           onCreateSmartPlaylist={createSmartPlaylistIn}
           onEditSmartPlaylist={editSmartPlaylist}
           onAddArtwork={addPlaylistArtwork}
+          onAddTracks={(node, folders) => void addTracksFromMenu(node, folders)}
           onAddToShortcut={addToShortcut}
           onSortItems={sortItems}
           railShortcuts={railShortcuts}
@@ -3887,6 +3912,7 @@ function AppBody() {
           onDropTracks={selectedNode?.kind === "playlist" ? addDraggedTo : undefined}
           onDragError={refuse}
           onDropFiles={importDroppedFilesIntoOpen}
+          onAddFiles={addIntoOpen}
           players={deckCount(layout)}
           onLoadTrack={loadTrack}
           onRate={rateTrack}

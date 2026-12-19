@@ -947,6 +947,11 @@ export interface TrackTableProps {
    * can actually be added to.
    */
   onDropFiles?: ((files: File[]) => void) | undefined;
+  /**
+   * Add Tracks… / Add Folder…, from a right click on the list's empty
+   * space: a picker, then an import into the open playlist or Collection.
+   */
+  onAddFiles?: ((folders: boolean) => void) | undefined;
   onDragError?: ((message: string) => void) | undefined;
   /** Edit a track's rating or comment. Absent where writes are impossible. */
   onRate?: (id: string, stars: number) => void;
@@ -1187,7 +1192,7 @@ const SUMMARY_SORT_CHOICES = [
 export const TrackTable = memo(function TrackTable({
   loadedTracks = [], deckTrackIds = NO_DECKS, onShowCollection, onOpenPlaylist, spec, onSortChange, summarySort = false, onSelectionChange, onTotalsChange, title, query, onQueryChange, searchRef, searchField = "all", onSearchFieldChange,
   columns: layoutColumns, onColumnMove, onColumnResize, onColumnToggle, onColumnAutoSize,
-  onColumnAutoSizeAll, onFocusedRow, onDragTracks, dragging = false, onDropTracks, onDropFiles, onDragError, onRate, onComment, onReorder, onRenumber, subBrowser = false, onEditField, onEditColor, onRenameColors, onEditBlocked, seed, onFirstRows,
+  onColumnAutoSizeAll, onFocusedRow, onDragTracks, dragging = false, onDropTracks, onDropFiles, onAddFiles, onDragError, onRate, onComment, onReorder, onRenumber, subBrowser = false, onEditField, onEditColor, onRenameColors, onEditBlocked, seed, onFirstRows,
   libraryGeneration, pendingEdits, pendingRows = 0, onSelectedTracks, onAnalyse,
   onShowInformation, onShowInFinder, onRemoveFromPlaylist, onRemoveFromHistory, onResetPlayCount,
   onRemoveFromCollection, onAutoRelocate, onRelocate, onConvertMemoryCues, readOnly = false,
@@ -2092,6 +2097,7 @@ export const TrackTable = memo(function TrackTable({
   // Right-clicking a Color cell: "Rename <name>…" for each of the eight,
   // which opens where they are renamed.
   const [colorMenu, setColorMenu] = useState<{ x: number; y: number } | null>(null);
+  const [blankMenu, setBlankMenu] = useState<{ x: number; y: number } | null>(null);
   const openColorMenu = useCallback((at: { x: number; y: number }) => setColorMenu(at), []);
 
   const openTrackMenu = useCallback(
@@ -2658,7 +2664,13 @@ export const TrackTable = memo(function TrackTable({
 
       <div className={styles.scroll} ref={scrollRef} data-testid="track-scroll"
         data-file-drop-playlist={onDropFiles ? (spec.source.kind === "collection" ? "all" : spec.source.kind === "playlist" ? spec.source.id : undefined) : undefined}
-        role="grid" aria-rowcount={view.count}>
+        role="grid" aria-rowcount={view.count}
+        onContextMenu={(e) => {
+          // Rows and headings have their own menus; this is the space below.
+          if (!onAddFiles || (e.target instanceof Element && e.target.closest('[role="row"]'))) return;
+          e.preventDefault();
+          setBlankMenu({ x: e.clientX, y: e.clientY });
+        }}>
         {/*
           Inside the scroller, not above it. As a sibling it stayed put while
           the rows moved sideways, so every column sheared away from its own
@@ -2751,6 +2763,15 @@ export const TrackTable = memo(function TrackTable({
           context={{ inPlaylist: false, hasFile: false, readOnly: false }}
           onChoose={(column) => onSortChange(column, true)}
           onClose={() => setSummaryMenu(null)}
+        />
+      ) : null}
+      {blankMenu && onAddFiles ? (
+        <ContextMenu
+          x={blankMenu.x} y={blankMenu.y} label="Playlist"
+          rows={[{ label: "Add Tracks…", action: "addTracks" as const }, { label: "Add Folder…", action: "addFolder" as const }]}
+          context={{ inPlaylist: false, hasFile: false, readOnly }}
+          onChoose={(action) => onAddFiles(action === "addFolder")}
+          onClose={() => setBlankMenu(null)}
         />
       ) : null}
       {colorMenu && onRenameColors && spec.source.kind !== "device" ? (

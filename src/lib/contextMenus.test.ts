@@ -118,12 +118,16 @@ describe("treeMenu", () => {
     // something under it (showTreeViewPopupMenu @0x10011b3cc).
     expect(entriesOf(treeMenu("collection")).map((e) => e.label)).toEqual([
       "Export Playlist",
+      "Add Tracks…",
+      "Add Folder…",
       "Create New Playlist",
       "Create New Intelligent Playlist",
       "Create New Folder",
       "Sort Items",
     ]);
     expect(entriesOf(treeMenu("collection", [], false)).map((e) => e.label)).toEqual([
+      "Add Tracks…",
+      "Add Folder…",
       "Create New Playlist",
       "Create New Intelligent Playlist",
       "Create New Folder",
@@ -155,7 +159,10 @@ describe("treeMenu", () => {
     // Collaborative playlist had a group of its own; leaving the four out
     // takes it to nine in seven groups; Rename, which the capture has no row
     // for, joins Delete's group and makes ten.
+    // Add Tracks… and Add Folder… lead it: File › Import into this playlist.
     expect(entriesOf(treeMenu("playlist")).map((e) => e.label)).toEqual([
+      "Add Tracks…",
+      "Add Folder…",
       "Export Playlist",
       "Create New Playlist",
       "Create New Intelligent Playlist",
@@ -167,7 +174,7 @@ describe("treeMenu", () => {
       "Export a playlist to a file",
       "Add To Shortcut",
     ]);
-    expect(treeMenu("playlist").filter((row) => row === SEPARATOR)).toHaveLength(6);
+    expect(treeMenu("playlist").filter((row) => row === SEPARATOR)).toHaveLength(7);
   });
 
   it("draws no cloud entry at all, rather than a greyed one", () => {
@@ -190,7 +197,9 @@ describe("treeMenu", () => {
     const smart = treeMenu("smartPlaylist");
     expect(smart[0]).toEqual({ label: "Edit the Intelligent Playlist", action: "editSmartPlaylist" });
     expect(smart[1]).toBe(SEPARATOR);
-    expect(smart.slice(2)).toEqual(treeMenu("playlist"));
+    // An intelligent playlist takes no tracks by hand: no Add Tracks….
+    expect(smart.slice(2)).toEqual(treeMenu("playlist").slice(3));
+    expect(entriesOf(smart).map((e) => e.label)).not.toContain("Add Tracks…");
     expect(entriesOf(treeMenu("playlist")).map((e) => e.label)).not.toContain("Edit the Intelligent Playlist");
     // rekordbox 7.2.11 keeps "Add To Shortcut" on a playlist that is one
     // already; the shortcut's own menu is the one row that deletes it.

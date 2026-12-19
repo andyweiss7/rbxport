@@ -44,8 +44,8 @@ test("the rows are on rekordbox's 25pt pitch in its 12.5px face", async ({ page 
   const menu = await openTreeMenu(page);
   const items = await rows(menu);
   // Thirteen in the capture, less the three cloud rows and Collaborative
-  // playlist, plus Rename.
-  expect(items).toHaveLength(10);
+  // playlist, plus Rename, Add Tracks… and Add Folder….
+  expect(items).toHaveLength(12);
   for (const item of items) {
     expect(item.height, item.label).toBe(25);
     expect(item.fontSize, item.label).toBe("12.5px");
@@ -79,10 +79,10 @@ test("the panel is a point of padding inside a one-point hairline", async ({ pag
   expect(panel.paddingBottom).toBe("1px");
   expect(panel.paddingLeft).toBe("0px");
   expect(panel.border).toBe("1px");
-  // Ten rows, six separators, the padding and the hairline. The capture's
-  // panel is 812px tall at 2x: four cloud rows and a separator shorter, one
-  // Rename taller.
-  expect(panel.height).toBe(10 * 25 + 6 * 11 + 2 + 2);
+  // Twelve rows, seven separators, the padding and the hairline. The
+  // capture's panel is 812px tall at 2x: four cloud rows and a separator
+  // shorter, one Rename taller, and Add Tracks… / Add Folder… on top.
+  expect(panel.height).toBe(12 * 25 + 7 * 11 + 2 + 2);
 
   const separators = await menu.evaluate((m) => {
     const box = m.getBoundingClientRect();
@@ -91,7 +91,7 @@ test("the panel is a point of padding inside a one-point hairline", async ({ pag
       return { height: r.height, left: r.left - box.left, right: box.right - r.right };
     });
   });
-  expect(separators).toHaveLength(6);
+  expect(separators).toHaveLength(7);
   for (const s of separators) {
     expect(s.height).toBe(1);
     // 4pt in from the hairline on the left, 16pt on the right.

@@ -365,6 +365,24 @@ async function realBackend(): Promise<Backend> {
       if (!Array.isArray(picked) || picked.length === 0) return null;
       return invoke<ImportReport>("import_files", { paths: picked });
     },
+    pickImportPaths: async (folders) => {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const picked = await open(folders
+        ? { multiple: true, directory: true, title: "Add a folder of music" }
+        : {
+          multiple: true,
+          directory: false,
+          title: "Add music",
+          filters: [
+            {
+              name: "Audio",
+              extensions: ["mp3", "m4a", "aac", "flac", "wav", "aiff", "aif", "ogg", "opus"],
+            },
+          ],
+        });
+      // Cancelling is a normal outcome, not an error.
+      return Array.isArray(picked) && picked.length > 0 ? picked : null;
+    },
     importPaths: (paths) => invoke<ImportReport>("import_files", { paths }),
     listImportFiles: (paths) => invoke<string[]>("list_import_files", { paths }),
     importPathsSlice: (paths) => invoke<ImportReport>("import_files_slice", { paths }),

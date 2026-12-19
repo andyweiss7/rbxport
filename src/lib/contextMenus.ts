@@ -48,6 +48,8 @@ export type TreeAction =
   | "editSmartPlaylist"
   | "createFolder"
   | "addArtwork"
+  | "addTracks"
+  | "addFolder"
   | "rename"
   | "delete"
   | "addToShortcut"
@@ -253,6 +255,12 @@ export function missingTrackMenuFor(source: string): readonly MenuRow<TrackActio
  * rows would promise a feature that is not coming, which is a different
  * thing from one not built yet.
  */
+/** Add Tracks… and Add Folder…: a file or folder picker, then an import. */
+const ADD_ROWS: readonly MenuRow<TreeAction>[] = [
+  { label: "Add Tracks…", action: "addTracks" },
+  { label: "Add Folder…", action: "addFolder" },
+];
+
 export function treeMenu(
   kind: "playlist" | "smartPlaylist" | "folder" | "collection" | "directory",
   devices: readonly MenuTarget[] = [],
@@ -282,6 +290,9 @@ export function treeMenu(
     // 7.2.19 `TreeViewer::isActiveCommand` @0x10155c434, 0x5100-0x54ff].
     return [
       ...(hasChildren ? [exportRow("Export Playlist"), SEPARATOR] : []),
+      // File › Import, from the tree: the picked files go into the Collection.
+      ...ADD_ROWS,
+      SEPARATOR,
       { label: "Create New Playlist", action: "createPlaylist" },
       { label: "Create New Intelligent Playlist", action: "createSmartPlaylist" },
       { label: "Create New Folder", action: "createFolder" },
@@ -315,6 +326,9 @@ export function treeMenu(
   // what it cannot do is take tracks by hand, which its rows never offer.
   return [
     ...(smart ? [{ label: "Edit the Intelligent Playlist", action: "editSmartPlaylist" as const }, SEPARATOR] : []),
+    // The picked files are imported, then added to this playlist, as files
+    // dropped on it from the Finder are: no need to leave full screen.
+    ...(smart ? [] : [...ADD_ROWS, SEPARATOR]),
     exportRow("Export Playlist"),
     SEPARATOR,
     { label: "Create New Playlist", action: "createPlaylist" },
@@ -560,6 +574,8 @@ const WRITES: ReadonlySet<string> = new Set([
   "createSmartPlaylist",
   "editSmartPlaylist",
   "addArtwork",
+  "addTracks",
+  "addFolder",
   "sortItems",
   "resetPlayCount",
   "convertMemoryCues",

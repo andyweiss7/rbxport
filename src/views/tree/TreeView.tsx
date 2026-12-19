@@ -463,6 +463,8 @@ export interface TreeViewProps {
   onEditSmartPlaylist?: (node: TreeNode) => void;
   /** Add Artwork on a playlist or folder. */
   onAddArtwork?: (node: TreeNode) => void;
+  /** Add Tracks… / Add Folder…: pick, then import into the node. */
+  onAddTracks?: (node: TreeNode, folders: boolean) => void;
   /**
    * Sort Items: a folder's, or the Playlists heading's, children put in name
    * order. `searching` is true when it was asked for over the tree's search
@@ -497,7 +499,7 @@ export const TreeView = memo(function TreeView({
   onCreatePlaylist, onCreateFolder, onDeleteNode, onRenameNode, onMoveNode, readOnly = false,
   onExpand, showCounts = false, onOpenSync,
   initialExpansion, onExpansionChange,
-  onCreateSmartPlaylist, onEditSmartPlaylist, onAddArtwork, onAddToShortcut, onSortItems,
+  onCreateSmartPlaylist, onEditSmartPlaylist, onAddArtwork, onAddTracks, onAddToShortcut, onSortItems,
   railShortcuts, onOpenShortcut, onDeleteShortcut,
   onEjectDevice, ejectingDeviceId, deviceBusy = false,
   onDeviceCreate, onDeviceRename, onDeviceDelete, onDeviceImport, deviceLibraryErrors,
@@ -931,6 +933,12 @@ export const TreeView = memo(function TreeView({
                 break;
               case "editSmartPlaylist":
                 onEditSmartPlaylist?.(menu.node);
+                break;
+              case "addTracks":
+                onAddTracks?.(menu.node, false);
+                break;
+              case "addFolder":
+                onAddTracks?.(menu.node, true);
                 break;
               case "addArtwork":
                 onAddArtwork?.(menu.node);
