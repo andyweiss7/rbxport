@@ -11,9 +11,11 @@ runs on macOS, Windows and Linux (on Windows, allow it through the firewall).
     python3 fake_a9.py --ip 192.168.1.27 --claim     # with the A9's power-on claims
 
 Opened with no option (a double-click), it runs the whole test by itself:
-two tries of 40 s each, a DJM-A9 numbered 33 announced to the CDJ-3000s only
-(the real mixer never hears it): first alone, then repeating the real mixer's
-ON AIR packets to the CDJs. It stays silent outside the tries.
+two tries of 40 s each, a DJM-A9 numbered 33 announced to the CDJ-3000s only:
+first carrying the real mixer's own IP and MAC (the CDJs keep one address for
+33; timing still comes from here), then with this computer's address, one
+broadcast at the start and the real mixer's ON AIR repeated. It stays silent
+outside the tries.
 Touch the waveforms on both CDJs during each try. Ctrl+C to stop early. Each player's touch audio is written to touch_<player>.wav
 next to the script, and every line is also written to fake_a9.log.
 
@@ -161,6 +163,8 @@ class Lab:
         self.relayed = 0
         self.mixer_talk = 0     # the real mixer's claims (02/04) this try: it is re-joining the link
         self.devices = {}       # number -> (name, ip, type)
+        self.real_mac = {}      # number -> its MAC, from its keep-alive
+        self.first_broadcast = False
         self.seen_ka = set()
         self.seen_touch = set()
         self.counter = 1000
@@ -195,8 +199,17 @@ class Lab:
                 time.sleep(0.2)
                 continue
             peers = max(1, len(self.devices))
-            packet = keep_alive(self.args.number, self.mac, self.ip, peers, self.args)
-            if self.args.unicast:
+            mac, ip = self.mac, self.ip
+            real = self.devices.get(self.args.number)
+            if self.args.clone and real:
+                # the real mixer's own address in the A9's keep-alive: the CDJs keep one address for 33
+                mac, ip = self.real_mac.get(self.args.number, mac), socket.inet_aton(real[1])
+            packet = keep_alive(self.args.number, mac, ip, peers, self.args)
+            if self.first_broadcast:
+                self.first_broadcast = False
+                self.ann.sendto(packet, (self.bcast, P_ANNOUNCE))
+                log("une seule annonce a tout le reseau (pour que les CDJ adoptent l'A9)")
+            elif self.args.unicast:
                 # to the CDJ-3000s only: the real mixer never hears a second 33
                 for _, ip in self.cdjs():
                     self.ann.sendto(packet, (ip, P_ANNOUNCE))
@@ -218,6 +231,7 @@ class Lab:
                 num, typ = d[0x24], d[0x34]
                 name = d[0x0C:0x20].split(b"\0")[0].decode(errors="replace")
                 self.devices[num] = (name, src, typ)
+                self.real_mac[num] = bytes(d[0x26:0x2C])
                 if num not in self.seen_ka:
                     self.seen_ka.add(num)
                     log("device heard:", num, name, src, "type %02x" % typ, "| keep-alive", hexs(d, 0x36))
@@ -336,14 +350,15 @@ class Lab:
     def sequence(self, phases, seconds):
         """Runs each try, `seconds` each, with a pause between them, then stops."""
         found = []
-        for i, (relay, text) in enumerate(phases, 1):
-            self.args.number, self.args.claim, self.args.unicast, self.args.relay_onair = 33, False, True, relay
+        for i, (clone, relay, once, text) in enumerate(phases, 1):
+            self.args.number, self.args.claim, self.args.unicast = 33, False, True
+            self.args.clone, self.args.relay_onair, self.first_broadcast = clone, relay, once
             self.elected = 0
             with self.lock:
                 self.total, self.protests, self.mixer_talk, self.onair, self.relayed = {}, 0, 0, {}, 0
             log("=" * 70)
             log("ESSAI %d/%d (%d s) : %s" % (i, len(phases), seconds, text))
-            log("PENDANT CET ESSAI : TOUCHE LES WAVEFORMS, BOUGE LE FADER D'UNE VOIE, ET REGARDE ON AIR SUR LES CDJ ET LE LIEN DANS RBXPORT")
+            log("PENDANT CET ESSAI : 1) TOUCHE LES WAVEFORMS DES DEUX CDJ  2) REGARDE SI ON AIR CLIGNOTE  3) REGARDE SI RBXPORT GARDE LA TABLE")
             log("=" * 70)
             self.posing = True
             time.sleep(seconds)
@@ -354,7 +369,7 @@ class Lab:
                 % (i, got or "aucun", protests, talk, onair or "aucun", relayed))
             found.append((i, got, protests, talk, onair, relayed))
             if i < len(phases):
-                log("pause de 20 s : la fausse A9 se tait, les CDJ retrouvent la vraie table")
+                log("pause de 20 s : la fausse A9 se tait, les CDJ retrouvent la vraie table (note ce que tu as vu)")
                 time.sleep(20)
         log("=" * 70)
         for i, got, protests, talk, onair, relayed in found:
@@ -398,6 +413,7 @@ def main():
     a.add_argument("--kind", type=lambda v: int(v, 0), default=0x03, help="keep-alive byte 0x34 (A9: 0x03)")
     a.add_argument("--caps", type=lambda v: int(v, 0), default=0x31, help="keep-alive byte 0x35 (A9: 0x31)")
     a.add_argument("--unicast", action="store_true", help="announce the DJM-A9 to the CDJ-3000s only, not to the whole link")
+    a.add_argument("--clone", action="store_true", help="put the real mixer's IP and MAC in the A9's keep-alive")
     a.add_argument("--relay-onair", action="store_true", help="send the real mixer's ON AIR packets again from this computer")
     a.add_argument("--no-timing", action="store_true", help="send no timing: see whether a touch alone sends anything")
     a.add_argument("--seconds", type=int, default=40, help="length of each try in the automatic run")
@@ -410,8 +426,8 @@ def main():
     if auto:
         log("test automatique : 2 essais de %d s, A9 numero 33 annoncee aux CDJ seulement" % args.seconds)
         Lab(args).start(phases=[
-            (False, "A9 cachee a la table, ON AIR NON repete (ON AIR tient-il ?)"),
-            (True, "A9 cachee a la table, ON AIR de la table repete par ce PC (ON AIR revient-il ?)"),
+            (True, False, False, "l'A9 porte l'adresse de la vraie table (une seule adresse pour le 33)"),
+            (False, True, True, "l'A9 a l'adresse de ce PC, une annonce a tout le reseau au debut, ON AIR repete"),
         ], seconds=args.seconds)
     else:
         Lab(args).start()
