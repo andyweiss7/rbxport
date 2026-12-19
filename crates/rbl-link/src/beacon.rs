@@ -171,6 +171,29 @@ fn objects_to_pose(shared: &Shared, number: u8, kind: Option<u8>, from: SocketAd
     objects
 }
 
+/// The keep-alive of the DJM-A9 we pose as, byte for byte as a real one
+/// sends it (cueline's captures of a DJM-A9 on firmware 1.22, its
+/// `dev/tools/rig/prodjlink.py`): `0x21` = `02`, `0x25` = `02`, type
+/// `0x34` = `03` and `0x35` = `31`, where a CDJ-3000 sends `64`.
+fn pose_keep_alive(number: u8, mac: [u8; 6], ip: Ipv4Addr, peers: u8) -> Vec<u8> {
+    let mut packet = KeepAlive {
+        name: POSE_NAME.to_owned(),
+        device_number: number,
+        device_type: DeviceType::Other(0x03),
+        mac,
+        ip,
+        peers,
+        generation: 0x02,
+    }
+    .encode();
+    for (at, byte) in [(0x25, 0x02), (0x34, 0x03), (0x35, 0x31)] {
+        if let Some(slot) = packet.get_mut(at) {
+            *slot = byte;
+        }
+    }
+    packet
+}
+
 /// The name the touch relay's mixer announces itself under.
 const POSE_NAME: &str = "DJM-A9";
 
@@ -787,17 +810,8 @@ fn announce_loop(
                 // knows, as the keep-alive of one says.
                 let pose = shared.lock().pose;
                 if pose != 0 {
-                    let a9 = KeepAlive {
-                        name: POSE_NAME.to_owned(),
-                        device_number: pose,
-                        // `03`, as the modern DJMs announce (a DJM-V5 measured).
-                        device_type: DeviceType::Other(0x03),
-                        mac: config.mac,
-                        ip: config.address,
-                        peers,
-                        generation: 0x03,
-                    };
-                    if let Err(error) = socket.send_to(&a9.encode(), broadcast) {
+                    let a9 = pose_keep_alive(pose, config.mac, config.address, peers);
+                    if let Err(error) = socket.send_to(&a9, broadcast) {
                         tracing::debug!(%error, "touch relay: DJM-A9 keep-alive not sent");
                     }
                 }
@@ -1575,6 +1589,17 @@ mod all_in_one_tests {
         assert_eq!(player_address(&players, 2), Some(address));
         assert_eq!(player_address(&players, 33), Some(address));
         assert_eq!(player_address(&players, 3), None);
+    }
+
+    #[test]
+    fn the_posed_djm_a9_keep_alive_is_a_real_ones() {
+        let ip = Ipv4Addr::new(192, 168, 1, 27);
+        let packet = pose_keep_alive(33, [0, 0x0a, 0xcd, 0x2f, 0xe1, 0x38], ip, 3);
+        assert_eq!(packet.len(), 0x36);
+        assert_eq!(&packet[0x0c..0x12], b"DJM-A9");
+        assert_eq!((packet[0x20], packet[0x21], packet[0x24], packet[0x25]), (0x01, 0x02, 33, 0x02));
+        assert_eq!(&packet[0x2c..0x30], &ip.octets());
+        assert_eq!((packet[0x30], packet[0x34], packet[0x35]), (3, 0x03, 0x31));
     }
 
     #[test]
