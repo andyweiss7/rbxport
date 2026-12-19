@@ -6,11 +6,13 @@
 # no updater artifacts, an ad-hoc macOS signature, and an update feed that
 # does not exist, so an official release never replaces this build.
 #
-# Run it by pushing a tag such as v1.13.0-linkcue.1, or from the Actions tab.
+# Run it by pushing the release/linkcue branch or a tag such as
+# v1.13.0-linkcue.1, or from the Actions tab. RELEASE_TAG names the release.
 name: Fork release
 
 on:
   push:
+    branches: [release/linkcue]
     tags: ["v*-linkcue*"]
   workflow_dispatch:
     inputs:
@@ -21,6 +23,9 @@ on:
 
 permissions:
   contents: write
+
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || 'v1.13.0-linkcue.1' }}
 
 jobs:
   build:
@@ -73,8 +78,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.event.inputs.tag || github.ref_name }}
-          releaseName: rbxport ${{ github.event.inputs.tag || github.ref_name }} (LINK CUE, unofficial)
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: rbxport ${{ env.RELEASE_TAG }} (LINK CUE, unofficial)
+          releaseCommitish: ${{ github.sha }}
           releaseBody: |
             Unofficial build of rbxport with LINK CUE (View > LINK CUE (mixer headphones)):
             the decks and the preview heard in a DJM's headphone cue, as rekordbox's Link Monitor.
