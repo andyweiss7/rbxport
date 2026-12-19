@@ -345,6 +345,9 @@ class Lab:
         if self.onair_style == "a9":
             n = struct.unpack(">H", d[0x22:0x24])[0]
             return hdr(0x03, self.args.number, d[0x24:0x24 + n], sub=d[0x20])
+        if self.onair_style == "on":
+            # every channel on air, whatever the real mixer says: is the blinking ours or the mixer's?
+            return hdr(0x03, self.args.number, bytes([1, 1, 1, 1]) + bytes(5) + bytes([1, 1]) + bytes(6), sub=0x03)
         if self.onair_style == "six":
             # the six-channel ON AIR of the DJM-V10 era (dysentery): subtype 03, 0x11 bytes,
             # F1-F4, five zeros, F5 F6, six zeros
@@ -370,7 +373,9 @@ class Lab:
         while self.run:
             time.sleep(0.02)
             d = self.last_onair
-            if not (self.posing and self.args.relay_onair and self.onair_style and d):
+            if self.onair_style == "on":
+                d = d or b""
+            if not (self.posing and self.args.relay_onair and self.onair_style and d is not None):
                 continue
             packet = self.onair_packet(d)
             for _, ip in self.cdjs():
@@ -652,10 +657,10 @@ def main():
     if not args.ip:
         args.ip = find_ip()
     if auto:
-        log("test automatique : 2 essais de 30 s ; MONTE LES FADERS DES VOIES DES CDJ")
+        log("test automatique : 2 essais de 30 s ; l'A9 dit a tous les CDJ 'ON AIR' en permanence")
         Lab(args).start(flood=[
-            dict(reactive=True, onair="six", text="A9 aux CDJ 50 fois/s ; ON AIR envoye par l'A9 au FORMAT 6 VOIES (V10/A9)"),
-            dict(reactive=True, onair=None, text="A9 aux CDJ 50 fois/s ; l'A9 n'envoie AUCUN ON AIR, seul celui de la 2000"),
+            dict(reactive=True, onair="on", text="ON AIR FORCE ALLUME par l'A9 : LAISSE LES FADERS DES VOIES 2 ET 3 EN HAUT"),
+            dict(reactive=True, onair="on", text="ON AIR FORCE ALLUME par l'A9 : BAISSE LES FADERS DES VOIES 2 ET 3 A ZERO"),
         ], seconds=30)
     else:
         Lab(args).start()
