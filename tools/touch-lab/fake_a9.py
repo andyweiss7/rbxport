@@ -10,12 +10,12 @@ runs on macOS, Windows and Linux (on Windows, allow it through the firewall).
     python3 fake_a9.py --ip 192.168.1.27 --unicast  # seen by the CDJs only
     python3 fake_a9.py --ip 192.168.1.27 --claim     # with the A9's power-on claims
 
-Opened with no option (a double-click), it runs the whole test by itself,
-with the real mixer unplugged from the link: this computer is then the only
-mixer, a DJM-A9 numbered 33 that also shows ON AIR on channels 2 and 3, for
-60 s. (With the real mixer on the link, every disguise was refused: the CDJs
-only take an A9 they hear broadcast, and the real mixer protests at any
-broadcast 33 from another address and re-joins the link over and over.)
+Opened with no option (a double-click), it runs the whole test by itself:
+a DJM-A9 numbered 34 broadcast for 30 s (the real mixer keeps 33), then one
+numbered 33 for 30 s to compare. (With the real mixer on the link, every
+disguise of a 33 was refused: the CDJs only take an A9 they hear broadcast,
+and the real mixer protests at any broadcast 33 from another address and
+re-joins the link over and over.)
 Touch the waveforms on both CDJs during each try. Ctrl+C to stop early. Each player's touch audio is written to touch_<player>.wav
 next to the script, and every line is also written to fake_a9.log.
 
@@ -395,6 +395,35 @@ class Lab:
         log("RESULTAT : son des CDJ %s, protestations %d" % (got or "AUCUN", protests))
         log("termine : rebranche la table, envoie fake_a9.log et dis si ON AIR etait allume et stable sur les deux CDJ")
 
+    def numbers(self, tries, seconds, rest=25):
+        """Tries each (number, text) in turn, broadcast as a DJM-A9 with this computer's address."""
+        found = []
+        for i, (number, text) in enumerate(tries, 1):
+            self.args.number, self.args.unicast, self.args.every = number, False, 1.5
+            self.elected = 0
+            with self.lock:
+                self.total, self.protests, self.mixer_talk = {}, 0, 0
+            log("=" * 70)
+            log("ESSAI %d/%d (%d s) : DJM-A9 numero %d -- %s" % (i, len(tries), seconds, number, text))
+            log("PENDANT CET ESSAI : TOUCHE LES WAVEFORMS DES DEUX CDJ, PLUSIEURS FOIS")
+            log("=" * 70)
+            self.posing = True
+            time.sleep(seconds)
+            self.posing = False
+            with self.lock:
+                got, protests, talk = dict(self.total), self.protests, self.mixer_talk
+            log("fin de l'essai %d : son des CDJ %s | protestations de la table %d | re-annonces de la table %d"
+                % (i, got or "aucun", protests, talk))
+            found.append((i, number, got, protests, talk))
+            if i < len(tries):
+                log("pause de %d s : silence, la table et les CDJ se calment" % rest)
+                time.sleep(rest)
+        log("=" * 70)
+        for i, number, got, protests, talk in found:
+            log("RESULTAT essai %d (A9 numero %d) : son des CDJ %s, protestations %d, re-annonces de la table %d"
+                % (i, number, got or "AUCUN", protests, talk))
+        log("termine : envoie les lignes RESULTAT")
+
     def report_loop(self):
         while self.run:
             time.sleep(5)
@@ -465,7 +494,7 @@ class Lab:
                 % (i, text, got or "AUCUN", protests, talk))
         log("termine : envoie fake_a9.log, et dis pour chaque essai si ON AIR clignotait et si rbxport gardait la table")
 
-    def start(self, phases=None, seconds=30, variants=None, solo=False):
+    def start(self, phases=None, seconds=30, variants=None, solo=False, tries=None):
         log("fake DJM-A9 #%d on %s (mac %s), broadcast %s; variant gen=%02x kind=%02x caps=%02x every=%.1fs%s"
             % (self.args.number, self.args.ip, self.mac.hex(":"), self.bcast, self.args.gen, self.args.kind,
                self.args.caps, self.args.every, ", NO timing" if self.args.no_timing else ""))
@@ -473,7 +502,10 @@ class Lab:
                   self.hear_touch, self.report_loop, self.onair_loop):
             threading.Thread(target=f, daemon=True).start()
         try:
-            if solo:
+            if tries:
+                time.sleep(5)  # hear the devices first, silent
+                self.numbers(tries, seconds)
+            elif solo:
                 time.sleep(5)  # hear the devices first, silent
                 self.solo(seconds)
             elif variants:
@@ -520,8 +552,11 @@ def main():
     if not args.ip:
         args.ip = find_ip()
     if auto:
-        log("test automatique : la vraie table DEBRANCHEE du reseau, ce PC seule table (DJM-A9), 60 s")
-        Lab(args).start(solo=True, seconds=60)
+        log("test automatique : DJM-A9 numero 34 (la table garde le 33), puis numero 33 pour comparer, 30 s chacun")
+        Lab(args).start(tries=[
+            (34, "la table ne devrait pas protester ; les CDJ envoient-ils le son ?"),
+            (33, "pour comparer : le son devrait venir, la table va protester"),
+        ], seconds=30)
     else:
         Lab(args).start()
 
