@@ -222,23 +222,36 @@ describe("LinkDeckStrip", () => {
       onDropToPlayer: () => {},
     });
     const [one, two] = [...host.querySelectorAll("[data-drop-target]")];
-    const fire = (target: Element | null | undefined, type: string) => {
-      const event = new Event(type, { bubbles: true, cancelable: true });
+    // Deck 1 spans x 0-100, deck 2 x 100-200, both y 0-50.
+    const place = (deck: Element | undefined, left: number) => {
+      if (deck) deck.getBoundingClientRect = () => new DOMRect(left, 0, 100, 50);
+    };
+    place(one, 0);
+    place(two, 100);
+    const fire = (target: Element | null | undefined, type: string, x = 0, y = 0) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
       Object.defineProperty(event, "dataTransfer", { value: { dropEffect: "none" } });
       act(() => { target?.dispatchEvent(event); });
     };
     expect(host.querySelector("[data-drop-over]")).toBeNull();
-    fire(one, "dragenter");
-    // Into a child and out of it again: still over the deck.
-    fire(one?.firstElementChild, "dragenter");
-    fire(one, "dragleave");
+    fire(one, "dragenter", 50, 25);
+    // Into a child and out of it again: the pointer is still on the deck.
+    fire(one?.firstElementChild, "dragenter", 50, 25);
+    fire(one, "dragleave", 50, 25);
     expect(one?.hasAttribute("data-drop-over")).toBe(true);
     expect(two?.hasAttribute("data-drop-over")).toBe(false);
-    fire(one, "dragleave");
+    // A leave with no position (WebKit sends some) is put right by the next move.
+    fire(one, "dragleave", 0, 0);
+    fire(one, "dragover", 50, 25);
+    expect(one?.hasAttribute("data-drop-over")).toBe(true);
+    // Out of deck 1 onto deck 2; a child left behind without a leave cannot
+    // keep deck 1 lit.
+    fire(one, "dragleave", 150, 25);
     expect(one?.hasAttribute("data-drop-over")).toBe(false);
-    fire(two, "dragenter");
+    fire(two, "dragenter", 150, 25);
     expect(two?.hasAttribute("data-drop-over")).toBe(true);
-    fire(two, "drop");
+    expect(one?.hasAttribute("data-drop-over")).toBe(false);
+    fire(two, "drop", 150, 25);
     expect(host.querySelector("[data-drop-over]")).toBeNull();
   });
 

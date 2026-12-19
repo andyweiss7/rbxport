@@ -93,10 +93,12 @@ pub fn shared() -> Arc<LinkCue> {
     }))
 }
 
-/// Turns LINK CUE on or off: the decks reload into the new output.
+/// Turns LINK CUE on or off: the decks reload into the new output. Async,
+/// as `set_audio_device` is: the player's engine can be busy opening a
+/// device, and the main thread must not wait for it.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value, reason = "Tauri injects the AppHandle by value")]
-pub fn set_link_monitor<R: Runtime>(app: AppHandle<R>, on: bool) {
+pub async fn set_link_monitor<R: Runtime>(app: AppHandle<R>, on: bool) {
     if ON.swap(on, Ordering::SeqCst) == on {
         return;
     }

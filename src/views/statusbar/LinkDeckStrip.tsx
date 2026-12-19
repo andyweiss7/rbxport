@@ -192,15 +192,12 @@ function PlayerDeck({
 }) {
   const loaded = player.loaded !== null;
   // The deck under the pointer stands out from the others that would take
-  // the drop. Enter and leave fire for every child crossed, so they are
-  // counted rather than trusted one by one.
+  // the drop. Enter and leave fire for every child crossed, and a child that
+  // re-renders away mid-drag sends no leave at all, so a leave only counts
+  // once the pointer is outside the deck itself.
   const [over, setOver] = useState(false);
-  const depth = useRef(0);
   useEffect(() => {
-    if (!droppable) {
-      depth.current = 0;
-      setOver(false);
-    }
+    if (!droppable) setOver(false);
   }, [droppable]);
   return (
     <div
@@ -215,17 +212,26 @@ function PlayerDeck({
         droppable
           ? (e) => {
               takePlayerDrag(e);
-              depth.current += 1;
               setOver(true);
             }
           : undefined
       }
-      onDragOver={droppable ? takePlayerDrag : undefined}
+      // Over again as the pointer moves: a leave sent with no position (WebKit
+      // sends some at 0, 0) cleared it while the pointer was still here.
+      onDragOver={
+        droppable
+          ? (e) => {
+              takePlayerDrag(e);
+              setOver(true);
+            }
+          : undefined
+      }
       onDragLeave={
         droppable
-          ? () => {
-              depth.current = Math.max(0, depth.current - 1);
-              if (depth.current === 0) setOver(false);
+          ? (e) => {
+              const box = e.currentTarget.getBoundingClientRect();
+              const inside = e.clientX > box.left && e.clientX < box.right && e.clientY > box.top && e.clientY < box.bottom;
+              if (!inside) setOver(false);
             }
           : undefined
       }
@@ -233,7 +239,6 @@ function PlayerDeck({
         droppable && onDrop
           ? (e) => {
               e.preventDefault();
-              depth.current = 0;
               setOver(false);
               onDrop(player.number);
             }

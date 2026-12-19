@@ -116,6 +116,8 @@ function headingsOf(head: HTMLElement): Element[] {
 
 /** How long a finished native drag still waits for its DOM drop. */
 const NATIVE_DROP_GRACE_MS = 2000;
+/** How long after a native drag a double click is taken for the wobble's echo. */
+const WOBBLE_DOUBLE_CLICK_MS = 500;
 
 /** A cell's text. `colorNames` are the library's, 1 to 8 (`useColorNames`). */
 export function cellText(row: RowDto, key: Column["key"], colorNames: readonly string[] = STOCK_COLOR_NAMES): string {
@@ -583,6 +585,12 @@ const TrackRow = memo(function TrackRow({
           window.addEventListener("pointercancel", stop);
           stopNativePress.current = stop;
         }
+      }}
+      // A press that turned into a drag ends in no click, for the cells
+      // either: on macOS the release is handed back to WebKit once the drag
+      // is over, and a click on a selected cell would open its editor.
+      onClickCapture={(e) => {
+        if (suppressClick.current) e.stopPropagation();
       }}
       // The plain click a press on a selected row held back, now that the
       // release has shown it was not a drag.
@@ -1404,8 +1412,8 @@ export const TrackTable = memo(function TrackTable({
 
   // The row a drag started from stays mounted until the drag ends, wherever
   // the list has scrolled. The browser sends `dragend` to the element the drag
-  // started on; once the virtualizer unmounts it (a drag autoscrolled or wheeled
-  // away from it), that event reaches nothing and the drag never ends: the
+  // started on; once the virtualizer unmounts it (a drag the list scrolled
+  // away from), that event reaches nothing and the drag never ends: the
   // shell kept offering the old tracks to the next drop, a file included.
   const [dragSource, setDragSource] = useState<number | null>(null);
   // Its React key, frozen when the drag starts. `rowKey` keys a second copy of
@@ -1814,13 +1822,14 @@ export const TrackTable = memo(function TrackTable({
 
   // While tracks are dragged the list holds still, as the DJ asked: a track
   // on its way to a CDJ in the LINK strip below crosses the list's bottom
-  // edge, and neither our drag autoscroll (there is none any more) nor WebKit's own
-  // under a native drag may move the playlist behind it.
-  // Only while the drag is on: a native one that has ended (its drop may
-  // still be on its way) leaves the list to the hand, so a click that
-  // wobbled into a drag does not hold the list still for the grace after it.
+  // edge, and WebKit's own scrolling under a native drag must not move the
+  // playlist behind it. A reorder is made within the rows on screen. Only
+  // while the drag is on: a native one that has ended (its drop may still be
+  // on its way) leaves the list to the hand, so a click that wobbled into a
+  // drag does not hold the list still for the grace after it.
   const lockedTop = useRef<number | null>(null);
   const nativeDrag = useRef(false);
+  const nativeDragEndedAt = useRef(Number.NEGATIVE_INFINITY);
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
@@ -1919,6 +1928,7 @@ export const TrackTable = memo(function TrackTable({
         // press or key shows the gesture is over, or a drop that never comes
         // (Finder, cancellation) has had its grace.
         .finally(() => {
+          nativeDragEndedAt.current = performance.now();
           if (dragGeneration.current !== generation) return;
           nativeDrag.current = false;
           clearGrace();
@@ -2009,6 +2019,10 @@ export const TrackTable = memo(function TrackTable({
    */
   const handleOpen = useEventCallback(
     (index: number) => {
+      // macOS counts the clicks itself: one just after a click that wobbled
+      // into a native drag arrives as a double click. It is not a request to
+      // load the track.
+      if (performance.now() - nativeDragEndedAt.current < WOBBLE_DOUBLE_CLICK_MS) return;
       onFocusedRow?.(view.rowAt(index) ?? null, { spec, index });
     },
   );
