@@ -70,3 +70,12 @@ the file: `touch probe: new file`, `touch probe: jump` (the player went to a
 new place, `at_pct` of the file) and `touch probe: run` (a stretch read in
 one go, with its speed). A touch on a waveform is expected to show as a jump
 followed by a short run. These lines are only for study; they change nothing.
+
+### The relay's DJM-A9
+
+A CDJ-3000 sends its touch audio only to a mixer that supports it. While the
+relay is on, rbxport also announces itself as a "DJM-A9" (number 34, then
+33, switching every 15 seconds until a player answers) and passes the real
+mixer's timing to the CDJ-3000s under that name. With two mixers on the
+link a CDJ may show channel state or fader start oddly: test it away from a
+set, and uncheck the option to make the DJM-A9 go away.

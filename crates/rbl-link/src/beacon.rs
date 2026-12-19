@@ -149,6 +149,31 @@ pub struct Player {
     pub last_seen: Instant,
 }
 
+/// A real mixer's keep-alive, whole, once per number: what the DJM-A9 we
+/// pose as for the touch relay should look like.
+fn log_mixer_keep_alive(number: u8, packet: &[u8]) {
+    static SEEN: std::sync::OnceLock<Mutex<Vec<u8>>> = std::sync::OnceLock::new();
+    let mut seen = SEEN.get_or_init(|| Mutex::new(Vec::new())).lock();
+    if seen.contains(&number) {
+        return;
+    }
+    seen.push(number);
+    tracing::info!(number, bytes = %hex(packet, packet.len()), "touch relay: a mixer's keep-alive");
+}
+
+/// A number in use that is the DJM-A9 we pose as: the real mixer objecting
+/// to it, which must not drop that mixer from the link.
+fn objects_to_pose(shared: &Shared, number: u8, kind: Option<u8>, from: SocketAddrV4) -> bool {
+    let objects = shared.pose == number && kind == Some(AnnounceKind::Conflict.to_u8());
+    if objects {
+        tracing::info!(%from, number, "touch relay: a device objects to the DJM-A9's number");
+    }
+    objects
+}
+
+/// The name the touch relay's mixer announces itself under.
+const POSE_NAME: &str = "DJM-A9";
+
 /// Everything the threads learn, for the app to read.
 #[derive(Default)]
 struct Shared {
@@ -172,6 +197,9 @@ struct Shared {
     /// Shared with the database gate; rejection clears it before returning
     /// any outgoing announcement, not on the next announce-loop tick.
     assigned: Arc<AtomicU8>,
+    /// The number of the DJM-A9 we pose as for the CDJ-3000s' touch audio,
+    /// 0 when we pose as nothing (the touch relay, experimental).
+    pose: u8,
 }
 
 impl Shared {
@@ -498,6 +526,18 @@ impl Beacon {
         Arc::new(move |address| shared.lock().players.values().any(|p| p.address == address))
     }
 
+    /// Sets the number of the DJM-A9 the touch relay poses as; 0 for none.
+    pub fn pose_setter(&self) -> crate::cue::PoseAs {
+        let shared = Arc::clone(&self.shared);
+        Arc::new(move |number| {
+            let mut shared = shared.lock();
+            if shared.pose != number {
+                tracing::info!(number, "touch relay: posing as a DJM-A9");
+                shared.pose = number;
+            }
+        })
+    }
+
     /// The CDJ-3000s on the link (the 3000X too), by number and address:
     /// the players whose touch cue LINK CUE can relay.
     pub fn touch_players(&self) -> crate::cue::TouchPlayers {
@@ -742,6 +782,25 @@ fn announce_loop(
                     Ok(_) => tracing::trace!(number = ours, peers, %broadcast, "keep-alive sent"),
                     Err(error) => tracing::warn!(%error, "keep-alive not sent"),
                 }
+                // The DJM-A9 we pose as, from our address, for the touch
+                // relay: a CDJ-3000 sends touch audio only to a mixer it
+                // knows, as the keep-alive of one says.
+                let pose = shared.lock().pose;
+                if pose != 0 {
+                    let a9 = KeepAlive {
+                        name: POSE_NAME.to_owned(),
+                        device_number: pose,
+                        // `03`, as the modern DJMs announce (a DJM-V5 measured).
+                        device_type: DeviceType::Other(0x03),
+                        mac: config.mac,
+                        ip: config.address,
+                        peers,
+                        generation: 0x03,
+                    };
+                    if let Err(error) = socket.send_to(&a9.encode(), broadcast) {
+                        tracing::debug!(%error, "touch relay: DJM-A9 keep-alive not sent");
+                    }
+                }
             }
         }
         match socket.recv_from(&mut buffer) {
@@ -916,6 +975,9 @@ fn hear_announce(
                 return None;
             }
             let mut shared = shared.lock();
+            if objects_to_pose(&shared, number, kind, from) {
+                return None;
+            }
             if !matches!(shared.join.as_ref().map(Join::state), Some(
                 join::State::Discovery { .. } | join::State::Probing { .. }
                 | join::State::Assigning { .. } | join::State::Running { .. }
@@ -938,6 +1000,7 @@ fn hear_announce(
         if keep_alive.ip == config.address && keep_alive.mac == config.mac {
             return None; // our own broadcast, echoed back
         }
+        if keep_alive.device_type == DeviceType::Mixer { log_mixer_keep_alive(keep_alive.device_number, packet); }
         let mut shared = shared.lock();
         let now = now_ms(started);
         if let Some(join) = shared.join.as_mut() {

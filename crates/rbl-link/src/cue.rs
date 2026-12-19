@@ -65,9 +65,14 @@ const POLL: Duration = Duration::from_millis(100);
 const TOUCH_HELD: Duration = Duration::from_millis(200);
 /// The relayed audio kept ahead at most, in packets (7 ms each).
 const TOUCH_BACKLOG: usize = 8;
-/// Until a player answers, the relay switches the name it sends timing
-/// in this often: the mixer's, then ours.
-const IDENTITY_TRY: Duration = Duration::from_secs(10);
+/// Until a player answers, the relay switches the DJM-A9's number this
+/// often.
+const IDENTITY_TRY: Duration = Duration::from_secs(15);
+/// The numbers the relay's DJM-A9 tries, in turn: one beside the real
+/// mixer's, then the mixers' own 33.
+const POSES: [u8; 2] = [34, 33];
+/// The name timing goes out under while the relay poses as a mixer.
+const POSE_NAME: &str = "DJM-A9";
 
 /// Where the audio comes from: the app's playback.
 pub trait CueSource: Send + Sync {
@@ -193,6 +198,9 @@ pub struct LinkCue {
 /// CDJ-3000s on its link.
 pub type TouchPlayers = Arc<dyn Fn() -> Vec<(u8, Ipv4Addr)> + Send + Sync>;
 
+/// Tells the link which DJM-A9 number to announce; 0 for none.
+pub type PoseAs = Arc<dyn Fn(u8) + Send + Sync>;
+
 /// The mixer's part towards the CDJ-3000s, for the touch relay.
 #[derive(Debug, Default)]
 struct Relay {
@@ -208,10 +216,10 @@ struct Relay {
     seen: u8,
     /// Players sent a timing at least once, for the log.
     told: u8,
-    /// Timing goes out in our own name (rekordbox, 17) rather than the
-    /// mixer's. Which one a CDJ-3000 takes is not known: until one
-    /// answers, the two are tried in turn, and the one answered is kept.
-    as_us: bool,
+    /// Which of `POSES` the DJM-A9 we pose as has now. A CDJ-3000 ignores
+    /// timing from a computer; until one answers, the numbers are tried in
+    /// turn, and the one answered is kept.
+    try_at: usize,
     since: Option<Instant>,
     answered: bool,
 }
@@ -224,9 +232,9 @@ impl Relay {
             match self.since {
                 None => self.since = Some(now),
                 Some(at) if now.duration_since(at) >= IDENTITY_TRY => {
-                    self.as_us = !self.as_us;
+                    self.try_at = (self.try_at + 1) % POSES.len();
                     self.since = Some(now);
-                    tracing::info!(as_us = self.as_us, "touch relay: no player answered; trying the other name");
+                    tracing::info!(number = self.pose(), "touch relay: no player answered; the DJM-A9 tries another number");
                 }
                 Some(_) => {}
             }
@@ -236,13 +244,14 @@ impl Relay {
         CueTiming { name, mixer, counter: self.counter, on: t.on, source: self.elected }
     }
 
-    /// The name and number the players are spoken to in.
-    fn identity(&self, t: &CueTiming, us: (&str, u8)) -> (String, u8) {
-        if self.as_us {
-            (us.0.to_owned(), us.1)
-        } else {
-            (t.name.clone(), t.mixer)
-        }
+    /// The name and number the players are spoken to in: the DJM-A9's.
+    fn identity(&self, _t: &CueTiming, _us: (&str, u8)) -> (String, u8) {
+        (POSE_NAME.to_owned(), self.pose())
+    }
+
+    /// The DJM-A9's number now.
+    fn pose(&self) -> u8 {
+        POSES.get(self.try_at).copied().unwrap_or(POSES[0])
     }
 
     /// Takes a player's audio packet; returns true when it is newly elected
@@ -250,7 +259,7 @@ impl Relay {
     fn audio(&mut self, a: &CueAudio, now: Instant) -> bool {
         if !self.answered {
             self.answered = true;
-            tracing::info!(as_us = self.as_us, "touch relay: a player answers; keeping this name");
+            tracing::info!(number = self.pose(), "touch relay: a player answers the DJM-A9; keeping its number");
         }
         let mut handed = false;
         if a.number != self.elected && matches!(a.request, CueRequest::Engage | CueRequest::TakeOver) {
@@ -384,6 +393,7 @@ impl CueService {
         number: Arc<AtomicU8>,
         known: KnownDevice,
         touch_players: TouchPlayers,
+        pose_as: PoseAs,
     ) -> io::Result<Self> {
         let socket = UdpSocket::bind(SocketAddrV4::new(address, port))?;
         socket.set_read_timeout(Some(POLL))?;
@@ -394,8 +404,9 @@ impl CueService {
         let thread = std::thread::Builder::new()
             .name("link-cue".to_owned())
             .spawn(move || {
-                let link = Link { mixer_port, name: &name, number: &number, known: &known, touch_players: &touch_players };
+                let link = Link { mixer_port, name: &name, number: &number, known: &known, touch_players: &touch_players, pose_as: &pose_as };
                 serve(&socket, &serving, &stopping, &link);
+                (pose_as)(0);
             })?;
         tracing::info!(%address, port, "LINK CUE listening");
         Ok(Self { stop, thread: Some(thread), port, cue })
@@ -431,6 +442,7 @@ struct Link<'a> {
     number: &'a AtomicU8,
     known: &'a KnownDevice,
     touch_players: &'a TouchPlayers,
+    pose_as: &'a PoseAs,
 }
 
 fn serve(socket: &UdpSocket, cue: &LinkCue, stop: &AtomicBool, link: &Link<'_>) {
@@ -455,6 +467,9 @@ fn serve(socket: &UdpSocket, cue: &LinkCue, stop: &AtomicBool, link: &Link<'_>) 
         let SocketAddr::V4(from) = from else { continue };
         let packet = buf.get(..len).unwrap_or(&[]);
         let ours = link.number.load(Ordering::SeqCst);
+        if !cue.touch_relay() {
+            (link.pose_as)(0);
+        }
         let kind = cue::cue_kind(packet);
         if cue.touch_relay() && mixer != Some(*from.ip()) && kind != Some(cue::KIND_TIMING) && logged.len() < 64 && !logged.contains(&(*from.ip(), kind)) {
             // Anything but the mixer's timing, once per sender and kind:
@@ -532,7 +547,9 @@ fn relay_timing(socket: &UdpSocket, cue: &LinkCue, link: &Link<'_>, t: &CueTimin
                 tracing::info!(player = number, %address, mixer = t.mixer, "touch relay: passing the mixer's timing to a CDJ-3000");
             }
         }
-        relay.timing(t, (link.name, ours), Instant::now()).encode()
+        let packet = relay.timing(t, (link.name, ours), Instant::now()).encode();
+        (link.pose_as)(relay.pose());
+        packet
     };
     for (_, address) in players {
         let to = SocketAddrV4::new(address, link.mixer_port);
@@ -657,6 +674,7 @@ mod tests {
             Arc::new(AtomicU8::new(17)),
             Arc::new(move |_| gate.load(Ordering::SeqCst)),
             Arc::new(Vec::new),
+            Arc::new(|_| {}),
         )
         .unwrap();
         let to = (Ipv4Addr::LOCALHOST, service.port());
@@ -703,7 +721,7 @@ mod tests {
         let mut r = Relay::default();
         let now = Instant::now();
         let t = r.timing(&timing(41, true, 17), ("rekordbox", 17), now);
-        assert_eq!((t.name.as_str(), t.mixer, t.counter, t.on, t.source), ("DJM-A9", 33, 1, true, 0));
+        assert_eq!((t.name.as_str(), t.mixer, t.counter, t.on, t.source), ("DJM-A9", 34, 1, true, 0));
         // A touch starts: engage, silent.
         assert!(r.audio(&player_audio(2, CueRequest::Engage, 1, 0), now));
         assert_eq!(r.timing(&timing(42, true, 17), ("rekordbox", 17), now).source, 2);
@@ -729,18 +747,18 @@ mod tests {
     }
 
     #[test]
-    fn the_relay_tries_both_names_until_a_player_answers() {
+    fn the_relay_poses_as_a_djm_a9_trying_its_numbers_until_a_player_answers() {
         let mut r = Relay::default();
         let t0 = Instant::now();
         let us = ("rekordbox", 17);
-        assert_eq!(r.timing(&timing(1, true, 0), us, t0).mixer, 33);
-        assert_eq!(r.timing(&timing(2, true, 0), us, t0 + Duration::from_secs(10)).mixer, 17);
-        assert_eq!(r.timing(&timing(3, true, 0), us, t0 + Duration::from_secs(15)).name, "rekordbox");
-        r.audio(&player_audio(2, CueRequest::Engage, 3, 0), t0 + Duration::from_secs(15));
+        let first = r.timing(&timing(1, true, 0), us, t0);
+        assert_eq!((first.name.as_str(), first.mixer), ("DJM-A9", 34));
+        assert_eq!(r.timing(&timing(2, true, 0), us, t0 + IDENTITY_TRY).mixer, 33);
+        r.audio(&player_audio(2, CueRequest::Engage, 3, 0), t0 + IDENTITY_TRY);
         // Answered: kept, however long.
-        assert_eq!(r.timing(&timing(4, true, 0), us, t0 + Duration::from_secs(60)).mixer, 17);
+        assert_eq!(r.timing(&timing(4, true, 0), us, t0 + Duration::from_secs(120)).mixer, 33);
         let (name, number) = r.identity(&timing(5, true, 0), us);
-        assert_eq!((name.as_str(), number), ("rekordbox", 17));
+        assert_eq!((name.as_str(), number), ("DJM-A9", 33));
     }
 
     #[test]
@@ -776,6 +794,7 @@ mod tests {
             Arc::new(AtomicU8::new(17)),
             Arc::new(|_| true),
             Arc::new(move || vec![(2, cdj_ip)]),
+            Arc::new(|_| {}),
         )
         .unwrap();
         let to = (Ipv4Addr::LOCALHOST, service.port());
@@ -785,12 +804,12 @@ mod tests {
         mixer.send_to(&timing(1, true, 0).encode(), to).unwrap();
         let (len, _) = cdj.recv_from(&mut buf).unwrap();
         let relayed = CueTiming::decode(&buf[..len]).unwrap();
-        assert_eq!((relayed.name.as_str(), relayed.mixer, relayed.on, relayed.source), ("DJM-A9", 33, true, 0));
+        assert_eq!((relayed.name.as_str(), relayed.mixer, relayed.on, relayed.source), ("DJM-A9", 34, true, 0));
 
         // The CDJ is touched: engage, then sound.
         cdj.send_to(&player_audio(2, CueRequest::Engage, relayed.counter, 0).encode(), to).unwrap();
         let (len, _) = cdj.recv_from(&mut buf).unwrap();
-        assert_eq!(cue::decode_handover(&buf[..len]).unwrap(), 33);
+        assert_eq!(cue::decode_handover(&buf[..len]).unwrap(), 34);
         cdj.send_to(&player_audio(2, CueRequest::GoOn, relayed.counter, 900).encode(), to).unwrap();
         std::thread::sleep(Duration::from_millis(50));
 
