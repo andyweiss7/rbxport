@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""fake_a9.py: poses as a DJM-A9 on Pro DJ Link and records what the CDJ-3000s
+send it as Touch Cue / Touch Preview audio. A lab for the LINK CUE touch relay:
+try a variant in seconds, without rebuilding rbxport.
+
+Quit rbxport first (it uses the same ports). Python 3 only, no packages.
+
+    python3 fake_a9.py --ip 192.168.1.27            # DJM-A9 as number 34
+    python3 fake_a9.py --ip 192.168.1.27 --number 33
+    python3 fake_a9.py --ip 192.168.1.27 --claim     # with the A9's power-on claims
+
+Ctrl+C to stop. Each player's touch audio is written to touch_<player>.wav
+next to the script, and every line is also written to fake_a9.log.
+
+Packet layouts: Deep Symmetry's dysentery (touch_audio.adoc, by nudge) and
+cueline's captures of a real DJM-A9 (dev/tools/rig/prodjlink.py, Apache-2.0).
+Test away from a set: a second mixer on the link can upset the real one.
+"""
+
+import argparse
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import wave
+
+MAGIC = b"Qspt1WmJOL"
+NAME = "DJM-A9"
+P_ANNOUNCE, P_STATUS, P_TOUCH = 50000, 50002, 50004
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOG = open(os.path.join(HERE, "fake_a9.log"), "a", buffering=1)
+
+
+def log(*parts):
+    line = time.strftime("%H:%M:%S") + "  " + " ".join(str(p) for p in parts)
+    print(line, flush=True)
+    LOG.write(line + "\n")
+
+
+def hexs(data, n=0x40):
+    return " ".join("%02x" % b for b in data[:n])
+
+
+def name20(name):
+    return name.encode()[:20].ljust(20, b"\0")
+
+
+def hdr(kind, dev, body, sub=0):
+    """50001/50002/50004 layout: kind @0x0a, name @0x0b, 01 @0x1f, sub @0x20, device @0x21, len @0x22."""
+    return MAGIC + bytes([kind]) + name20(NAME) + bytes([1, sub, dev]) + struct.pack(">H", len(body)) + body
+
+
+def ann(kind, body, sub=2):
+    """50000 layout: kind @0x0a, 00 @0x0b, name @0x0c, 01 @0x20, sub @0x21, total length @0x22."""
+    head = MAGIC + bytes([kind, 0]) + name20(NAME) + bytes([1, sub])
+    return head + struct.pack(">H", len(head) + 2 + len(body)) + body
+
+
+def keep_alive(dev, mac, ip, peers, args):
+    """A real DJM-A9's keep-alive (cueline): 0x25=02, 0x34=03, 0x35=31."""
+    p = bytearray(0x36)
+    p[:10] = MAGIC
+    p[0x0A] = 0x06
+    p[0x0C:0x20] = name20(NAME)
+    p[0x20], p[0x21] = 1, args.gen
+    p[0x22:0x24] = struct.pack(">H", 0x36)
+    p[0x24], p[0x25] = dev, 0x02
+    p[0x26:0x2C] = mac
+    p[0x2C:0x30] = ip
+    p[0x30], p[0x34], p[0x35] = peers, args.kind, args.caps
+    return bytes(p)
+
+
+def mac_of(ip):
+    """The MAC of the interface holding `ip`, from ifconfig (macOS and Linux)."""
+    out = subprocess.run(["ifconfig"], capture_output=True, text=True).stdout
+    for block in re.split(r"\n(?=\S)", out):
+        if re.search(r"inet (addr:)?%s\b" % re.escape(ip), block):
+            m = re.search(r"(?:ether|HWaddr)\s+([0-9a-fA-F:]{17})", block)
+            if m:
+                return bytes(int(x, 16) for x in m.group(1).split(":"))
+    sys.exit("no interface has the address %s: check --ip (ifconfig shows it)" % ip)
+
+
+def bind(ip, port, any_addr=True):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    if hasattr(socket, "SO_REUSEPORT"):
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    try:
+        s.bind(("" if any_addr else ip, port))
+    except OSError as e:
+        sys.exit("port %d is taken (%s): quit rbxport and rekordbox first" % (port, e))
+    return s
+
+
+class Lab:
+    def __init__(self, args):
+        self.args = args
+        self.ip = socket.inet_aton(args.ip)
+        self.mac = bytes(int(x, 16) for x in args.mac.split(":")) if args.mac else mac_of(args.ip)
+        self.bcast = args.broadcast or ".".join(args.ip.split(".")[:3] + ["255"])
+        self.ann = bind(args.ip, P_ANNOUNCE)
+        self.touch = bind(args.ip, P_TOUCH)
+        self.status = bind(args.ip, P_STATUS)
+        self.devices = {}       # number -> (name, ip, type)
+        self.seen_ka = set()
+        self.seen_touch = set()
+        self.counter = 1000
+        self.elected = 0
+        self.wavs = {}
+        self.counts = {}
+        self.lock = threading.Lock()
+        self.run = True
+
+    # ---- announce port: keep-alives in and out
+    def announce_loop(self):
+        if self.args.claim:
+            for kind in (0x00, 0x02, 0x04):
+                for k in (1, 2, 3):
+                    if kind == 0x00:
+                        body = bytes([k, 3]) + self.mac
+                    elif kind == 0x02:
+                        body = self.ip + self.mac + bytes([self.args.number, k, 3, 1])
+                    else:
+                        body = bytes([self.args.number, k])
+                    self.ann.sendto(ann(kind, body), (self.bcast, P_ANNOUNCE))
+                    time.sleep(0.3)
+            log("power-on claims sent as number", self.args.number)
+        while self.run:
+            peers = max(1, len(self.devices))
+            self.ann.sendto(keep_alive(self.args.number, self.mac, self.ip, peers, self.args), (self.bcast, P_ANNOUNCE))
+            time.sleep(self.args.every)
+
+    def hear_announce(self):
+        self.ann.settimeout(0.5)
+        while self.run:
+            try:
+                d, (src, port) = self.ann.recvfrom(2048)
+            except socket.timeout:
+                continue
+            if not d.startswith(MAGIC) or src == self.args.ip:
+                continue
+            kind = d[0x0A]
+            if kind == 0x06 and len(d) >= 0x36:
+                num, typ = d[0x24], d[0x34]
+                name = d[0x0C:0x20].split(b"\0")[0].decode(errors="replace")
+                self.devices[num] = (name, src, typ)
+                if num not in self.seen_ka:
+                    self.seen_ka.add(num)
+                    log("device heard:", num, name, src, "type %02x" % typ, "| keep-alive", hexs(d, 0x36))
+            elif kind in (0x00, 0x02, 0x04, 0x05, 0x08, 0x07):
+                log("announce kind %02x from %s:" % (kind, src), hexs(d))
+
+    # ---- status port: just log what is sent to the 'mixer'
+    def hear_status(self):
+        self.status.settimeout(0.5)
+        seen = set()
+        while self.run:
+            try:
+                d, (src, port) = self.status.recvfrom(2048)
+            except socket.timeout:
+                continue
+            if not d.startswith(MAGIC) or src == self.args.ip:
+                continue
+            key = (src, d[0x0A])
+            if key not in seen:
+                seen.add(key)
+                cd = "0xcd=%02x" % d[0xCD] if len(d) > 0xCD else ""
+                log("status kind %02x from %s len %d %s" % (d[0x0A], src, len(d), cd))
+
+    # ---- touch port: timing out, audio in
+    def cdjs(self):
+        return [(n, ip) for n, (name, ip, typ) in self.devices.items() if typ == 1 and "3000" in name]
+
+    def timing_loop(self):
+        nxt = time.monotonic()
+        while self.run:
+            self.counter += 1
+            if not self.args.no_timing:
+                pkt = hdr(0x20, self.args.number, struct.pack(">IBB", self.counter & 0xFFFFFFFF, 1, self.elected))
+                for _, ip in self.cdjs():
+                    self.touch.sendto(pkt, (ip, P_TOUCH))
+            nxt += 0.007
+            time.sleep(max(0, nxt - time.monotonic()))
+
+    def hear_touch(self):
+        self.touch.settimeout(0.5)
+        while self.run:
+            try:
+                d, (src, port) = self.touch.recvfrom(4096)
+            except socket.timeout:
+                continue
+            if src == self.args.ip or not d.startswith(MAGIC):
+                continue
+            kind, dev = d[0x0A], d[0x21]
+            if (src, kind) not in self.seen_touch:
+                self.seen_touch.add((src, kind))
+                log("!!! first packet kind %02x on 50004 from %s (player %d) len %d:" % (kind, src, dev, len(d)), hexs(d))
+            if kind != 0x1E or len(d) < 0x2C:
+                continue
+            engage = d[0x24]
+            if dev != self.elected and engage:
+                log(">>> player %d asks for the cue (engage); handing it over" % dev)
+                self.touch.sendto(hdr(0x1F, self.args.number, b""), (src, P_TOUCH))
+                self.elected = dev
+            pcm = d[0x2C:0x2C + 0x540]
+            with self.lock:
+                self.counts[dev] = self.counts.get(dev, 0) + 1
+                if any(pcm):
+                    w = self.wavs.get(dev)
+                    if w is None:
+                        w = wave.open(os.path.join(HERE, "touch_%d.wav" % dev), "wb")
+                        w.setnchannels(2)
+                        w.setsampwidth(2)
+                        w.setframerate(48000)
+                        self.wavs[dev] = w
+                        log(">>> sound from player %d: recording touch_%d.wav" % (dev, dev))
+                    w.writeframes(pcm)
+
+    def report_loop(self):
+        while self.run:
+            time.sleep(5)
+            with self.lock:
+                counts, self.counts = self.counts, {}
+            cdjs = ", ".join("%d@%s" % c for c in self.cdjs()) or "none yet"
+            log("as DJM-A9 #%d | CDJ-3000s: %s | audio packets in 5 s: %s | elected: %d"
+                % (self.args.number, cdjs, counts or "none", self.elected))
+
+    def start(self):
+        log("fake DJM-A9 #%d on %s (mac %s), broadcast %s; variant gen=%02x kind=%02x caps=%02x every=%.1fs%s"
+            % (self.args.number, self.args.ip, self.mac.hex(":"), self.bcast, self.args.gen, self.args.kind,
+               self.args.caps, self.args.every, ", NO timing" if self.args.no_timing else ""))
+        for f in (self.announce_loop, self.hear_announce, self.hear_status, self.timing_loop, self.hear_touch, self.report_loop):
+            threading.Thread(target=f, daemon=True).start()
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            self.run = False
+            with self.lock:
+                for w in self.wavs.values():
+                    w.close()
+            log("stopped; send fake_a9.log, and play touch_*.wav to hear what came")
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("--ip", required=True, help="this Mac's address on the link, e.g. 192.168.1.27")
+    a.add_argument("--mac", help="this Mac's MAC on the link (default: read from ifconfig)")
+    a.add_argument("--broadcast", help="the link's broadcast address (default: x.y.z.255)")
+    a.add_argument("--number", type=int, default=34, help="the DJM-A9's device number (a real one is 33)")
+    a.add_argument("--claim", action="store_true", help="send the A9's power-on number claims first")
+    a.add_argument("--every", type=float, default=2.0, help="seconds between keep-alives (A9: 2.0)")
+    a.add_argument("--gen", type=lambda v: int(v, 0), default=0x02, help="keep-alive byte 0x21 (A9: 0x02)")
+    a.add_argument("--kind", type=lambda v: int(v, 0), default=0x03, help="keep-alive byte 0x34 (A9: 0x03)")
+    a.add_argument("--caps", type=lambda v: int(v, 0), default=0x31, help="keep-alive byte 0x35 (A9: 0x31)")
+    a.add_argument("--no-timing", action="store_true", help="send no timing: see whether a touch alone sends anything")
+    Lab(a.parse_args()).start()
+
+
+if __name__ == "__main__":
+    main()
