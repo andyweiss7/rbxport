@@ -62,3 +62,11 @@ or A9: those ask the players themselves.
   They have not been checked against a capture made for this project or on
   every mixer model. Please report the model and firmware if LINK CUE stays
   silent on your mixer.
+
+### Touch Preview study (read probe)
+
+While a CDJ reads a track from rbxport, the log notes how it moves through
+the file: `touch probe: new file`, `touch probe: jump` (the player went to a
+new place, `at_pct` of the file) and `touch probe: run` (a stretch read in
+one go, with its speed). A touch on a waveform is expected to show as a jump
+followed by a short run. These lines are only for study; they change nothing.

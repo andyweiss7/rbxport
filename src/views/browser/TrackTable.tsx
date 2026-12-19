@@ -2507,6 +2507,15 @@ export const TrackTable = memo(function TrackTable({
       onDragLeave={(e) => {
         if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
         setFileOver(false);
+        // Carried rows on their way out of the list (to a CDJ, say) leave no
+        // insertion line behind: it would promise a reorder that won't come.
+        // WebKit often sends no relatedTarget, so the pointer decides.
+        if (carrying.current) {
+          const box = e.currentTarget.getBoundingClientRect();
+          const inside =
+            e.clientX > box.left && e.clientX < box.right && e.clientY > box.top && e.clientY < box.bottom;
+          if (!inside) setDropAt(null);
+        }
       }}
       onDrop={(e) => {
         setFileOver(false);

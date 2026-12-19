@@ -27,6 +27,7 @@ use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 
+mod probe;
 pub use vfs::{Attributes, Exports, Handle, NodeKind, Vfs, HANDLE_LEN, MAX_READ};
 use xdr::{Reader, Writer};
 
@@ -199,6 +200,8 @@ pub struct Server {
     /// retransmitted call gets the same reply again rather than a second
     /// execution, as libFilSiNE's twenty-entry cache does.
     replies: Mutex<std::collections::VecDeque<(ReplyKey, Vec<u8>)>>,
+    /// How each player moves through each file, for the touch-preview study.
+    probe: probe::ReadProbe,
 }
 
 /// What tells one call from another in the reply cache.
@@ -238,6 +241,7 @@ impl Server {
             up: None,
             mounts: Mutex::new(HashMap::new()),
             replies: Mutex::new(std::collections::VecDeque::with_capacity(REPLY_CACHE)),
+            probe: probe::ReadProbe::default(),
         }
     }
 
@@ -373,7 +377,7 @@ impl Server {
         let reply = match call.program {
             PROGRAM_PORTMAP => self.portmap(&call, from),
             PROGRAM_MOUNT => self.mount(exports, &call, from),
-            PROGRAM_NFS => self.nfs(exports, &call),
+            PROGRAM_NFS => self.nfs(exports, &call, from),
             // The lock and status monitors: rekordbox says nothing at all
             // to these, and a client that asks stops asking.
             PROGRAM_NLM | PROGRAM_NSM => {
@@ -538,7 +542,7 @@ impl Server {
         }
     }
 
-    fn nfs(&self, exports: &Exports, call: &rpc::Call<'_>) -> Vec<u8> {
+    fn nfs(&self, exports: &Exports, call: &rpc::Call<'_>, from: Ipv4Addr) -> Vec<u8> {
         if call.version != VERSION_NFS {
             return rpc::program_mismatch(call.xid, VERSION_NFS, VERSION_NFS);
         }
@@ -546,7 +550,7 @@ impl Server {
             nfs_proc::NULL => rpc::accepted_empty(call.xid, rpc::accept::SUCCESS),
             nfs_proc::GETATTR => Self::getattr(exports, call),
             nfs_proc::LOOKUP => Self::lookup(exports, call),
-            nfs_proc::READ => self.read(exports, call),
+            nfs_proc::READ => self.read(exports, call, from),
             nfs_proc::READDIR => Self::readdir(exports, call),
             nfs_proc::STATFS => Self::statfs(exports, call),
             // Every mutating procedure, answered as libFilSiNE's stubs answer
@@ -638,7 +642,7 @@ impl Server {
         writer.into_bytes()
     }
 
-    fn read(&self, exports: &Exports, call: &rpc::Call<'_>) -> Vec<u8> {
+    fn read(&self, exports: &Exports, call: &rpc::Call<'_>, from: Ipv4Addr) -> Vec<u8> {
         let mut reader = call.reader();
         let Some(handle) = Self::read_handle(&mut reader) else {
             return rpc::accepted_empty(call.xid, rpc::accept::GARBAGE_ARGS);
@@ -660,6 +664,7 @@ impl Server {
         };
 
         let wanted = (count as usize).min(MAX_READ);
+        self.probe.read(from, &source, offset, wanted, vfs.attributes(index).map_or(0, |a| a.size));
         if offset == 0 {
             tracing::debug!(xid = call.xid, file = %source.display(), "player started reading a file");
         }
