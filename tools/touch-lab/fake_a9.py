@@ -11,11 +11,14 @@ runs on macOS, Windows and Linux (on Windows, allow it through the firewall).
     python3 fake_a9.py --ip 192.168.1.27 --claim     # with the A9's power-on claims
 
 Opened with no option (a double-click), it runs the whole test by itself:
-two tries of 40 s each, a DJM-A9 numbered 33 announced to the CDJ-3000s only:
-first carrying the real mixer's own IP and MAC (the CDJs keep one address for
-33; timing still comes from here), then with this computer's address, one
-broadcast at the start and the real mixer's ON AIR repeated. It stays silent
-outside the tries.
+three tries of 30 s, each broadcasting a keep-alive for number 33 disguised
+another way, to find one the CDJ-3000s take as a DJM-A9 while the real mixer
+takes it as its own (no "number in use" protest): the real mixer's keep-alive
+with only its compatibility byte (0x35) set as an A9's; an A9 carrying the
+real mixer's IP and MAC; an A9 carrying its MAC and this computer's IP.
+The CDJs only take an A9 they hear broadcast: the unicast tries got no audio
+unless a broadcast had come shortly before. Timing always comes from here.
+It stays silent outside the tries.
 Touch the waveforms on both CDJs during each try. Ctrl+C to stop early. Each player's touch audio is written to touch_<player>.wav
 next to the script, and every line is also written to fake_a9.log.
 
@@ -165,6 +168,8 @@ class Lab:
         self.devices = {}       # number -> (name, ip, type)
         self.real_mac = {}      # number -> its MAC, from its keep-alive
         self.first_broadcast = False
+        self.real_ka = {}       # number -> its raw keep-alive
+        self.variant = None     # the automatic run's keep-alive variant, a dict
         self.seen_ka = set()
         self.seen_touch = set()
         self.counter = 1000
@@ -205,6 +210,15 @@ class Lab:
                 # the real mixer's own address in the A9's keep-alive: the CDJs keep one address for 33
                 mac, ip = self.real_mac.get(self.args.number, mac), socket.inet_aton(real[1])
             packet = keep_alive(self.args.number, mac, ip, peers, self.args)
+            v = self.variant
+            if v:
+                packet = self.variant_keep_alive(v, peers)
+                if packet is None:
+                    time.sleep(0.2)
+                    continue
+                self.ann.sendto(packet, (self.bcast, P_ANNOUNCE))
+                time.sleep(v["every"])
+                continue
             if self.first_broadcast:
                 self.first_broadcast = False
                 self.ann.sendto(packet, (self.bcast, P_ANNOUNCE))
@@ -216,6 +230,21 @@ class Lab:
             else:
                 self.ann.sendto(packet, (self.bcast, P_ANNOUNCE))
             time.sleep(self.args.every)
+
+    def variant_keep_alive(self, v, peers):
+        """The keep-alive of one variant of the automatic run, built from the real mixer's."""
+        real = self.real_ka.get(self.args.number)
+        if real is None:
+            return None
+        if v["copy"]:
+            # the real mixer's own keep-alive, its compatibility byte set as an A9's
+            p = bytearray(real)
+        else:
+            p = bytearray(keep_alive(self.args.number, self.mac, self.ip, peers, self.args))
+            p[0x2C:0x30] = real[0x2C:0x30] if v["ip"] == "mixer" else self.ip
+            p[0x26:0x2C] = real[0x26:0x2C] if v["mac"] == "mixer" else self.mac
+        p[0x35] = 0x31
+        return bytes(p)
 
     def hear_announce(self):
         self.ann.settimeout(0.5)
@@ -232,6 +261,7 @@ class Lab:
                 name = d[0x0C:0x20].split(b"\0")[0].decode(errors="replace")
                 self.devices[num] = (name, src, typ)
                 self.real_mac[num] = bytes(d[0x26:0x2C])
+                self.real_ka[num] = bytes(d[:0x36])
                 if num not in self.seen_ka:
                     self.seen_ka.add(num)
                     log("device heard:", num, name, src, "type %02x" % typ, "| keep-alive", hexs(d, 0x36))
@@ -377,7 +407,36 @@ class Lab:
                 % (i, got or "AUCUN", protests, talk, relayed))
         log("termine : envoie fake_a9.log (et ecoute touch_*.wav s'il y en a)")
 
-    def start(self, phases=None, seconds=30):
+    def variants(self, variants, seconds, rest=25):
+        """Tries each keep-alive variant, broadcast, `seconds` each, `rest` s of silence between."""
+        found = []
+        for i, v in enumerate(variants, 1):
+            self.args.number, self.args.relay_onair = 33, v.get("relay", False)
+            self.elected = 0
+            with self.lock:
+                self.total, self.protests, self.mixer_talk, self.onair, self.relayed = {}, 0, 0, {}, 0
+            log("=" * 70)
+            log("ESSAI %d/%d (%d s) : %s" % (i, len(variants), seconds, v["text"]))
+            log("PENDANT CET ESSAI : 1) TOUCHE LES WAVEFORMS DES DEUX CDJ  2) REGARDE SI ON AIR CLIGNOTE  3) REGARDE SI RBXPORT GARDE LA TABLE")
+            log("=" * 70)
+            self.variant, self.posing = v, True
+            time.sleep(seconds)
+            self.variant, self.posing = None, False
+            with self.lock:
+                got, protests, talk = dict(self.total), self.protests, self.mixer_talk
+            log("fin de l'essai %d : son des CDJ %s | protestations de la table %d | la table se re-annonce %d fois"
+                % (i, got or "aucun", protests, talk))
+            found.append((i, v["text"], got, protests, talk))
+            if i < len(variants):
+                log("pause de %d s : silence, la table et les CDJ se calment (note ce que tu as vu)" % rest)
+                time.sleep(rest)
+        log("=" * 70)
+        for i, text, got, protests, talk in found:
+            log("RESULTAT essai %d (%s) : son des CDJ %s, protestations %d, re-annonces de la table %d"
+                % (i, text, got or "AUCUN", protests, talk))
+        log("termine : envoie fake_a9.log, et dis pour chaque essai si ON AIR clignotait et si rbxport gardait la table")
+
+    def start(self, phases=None, seconds=30, variants=None):
         log("fake DJM-A9 #%d on %s (mac %s), broadcast %s; variant gen=%02x kind=%02x caps=%02x every=%.1fs%s"
             % (self.args.number, self.args.ip, self.mac.hex(":"), self.bcast, self.args.gen, self.args.kind,
                self.args.caps, self.args.every, ", NO timing" if self.args.no_timing else ""))
@@ -385,7 +444,10 @@ class Lab:
                   self.hear_touch, self.report_loop):
             threading.Thread(target=f, daemon=True).start()
         try:
-            if phases:
+            if variants:
+                time.sleep(5)  # hear the devices first, silent
+                self.variants(variants, seconds)
+            elif phases:
                 time.sleep(5)  # hear the devices first, silent
                 self.sequence(phases, seconds)
             else:
@@ -416,7 +478,7 @@ def main():
     a.add_argument("--clone", action="store_true", help="put the real mixer's IP and MAC in the A9's keep-alive")
     a.add_argument("--relay-onair", action="store_true", help="send the real mixer's ON AIR packets again from this computer")
     a.add_argument("--no-timing", action="store_true", help="send no timing: see whether a touch alone sends anything")
-    a.add_argument("--seconds", type=int, default=40, help="length of each try in the automatic run")
+    a.add_argument("--seconds", type=int, default=30, help="length of each try in the automatic run")
     auto = len(sys.argv) == 1  # opened by a double-click: the whole test, by itself
     args = a.parse_args()
     args.auto = auto
@@ -424,10 +486,14 @@ def main():
     if not args.ip:
         args.ip = find_ip()
     if auto:
-        log("test automatique : 2 essais de %d s, A9 numero 33 annoncee aux CDJ seulement" % args.seconds)
-        Lab(args).start(phases=[
-            (True, False, False, "l'A9 porte l'adresse de la vraie table (une seule adresse pour le 33)"),
-            (False, True, True, "l'A9 a l'adresse de ce PC, une annonce a tout le reseau au debut, ON AIR repete"),
+        log("test automatique : 3 essais de %d s, annonces a tout le reseau, chacune deguisee autrement" % args.seconds)
+        Lab(args).start(variants=[
+            {"text": "copie exacte de l'annonce de la table, seul l'octet de compatibilite change",
+             "copy": True, "every": 1.0},
+            {"text": "DJM-A9 avec l'adresse IP et MAC de la table",
+             "copy": False, "ip": "mixer", "mac": "mixer", "every": 1.0},
+            {"text": "DJM-A9 avec la MAC de la table et l'IP de ce PC",
+             "copy": False, "ip": "own", "mac": "mixer", "every": 1.0, "relay": True},
         ], seconds=args.seconds)
     else:
         Lab(args).start()
