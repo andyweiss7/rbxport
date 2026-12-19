@@ -207,6 +207,11 @@ export interface AudioPreferences {
   bufferSize: number;
   metronomeSound: MetronomeSound;
   metronomeVolume: MetronomeVolume;
+  /**
+   * rekordbox's LINK MONITOR: the decks and the preview heard in a Pioneer
+   * DJ mixer's headphone cue (its LINK CUE) instead of on this output.
+   */
+  linkMonitor: boolean;
 }
 
 export type AnalysisMode = "rekordbox" | "rbxport";
@@ -447,6 +452,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     bufferSize: 512,
     metronomeSound: 2,
     metronomeVolume: "large",
+    linkMonitor: false,
   },
   analysis: {
     mode: "rbxport",
@@ -635,6 +641,7 @@ export function sanitisePreferences(value: unknown): Preferences {
       bufferSize: oneOfNumber(audio.bufferSize, BUFFER_SIZES, d.audio.bufferSize),
       metronomeSound: oneOfNumber(audio.metronomeSound, METRONOME_SOUNDS, d.audio.metronomeSound),
       metronomeVolume: oneOf(audio.metronomeVolume, METRONOME_VOLUMES, d.audio.metronomeVolume),
+      linkMonitor: bool(audio.linkMonitor, d.audio.linkMonitor),
     },
     analysis: {
       mode: oneOf(analysis.mode, ["rekordbox", "rbxport"], d.analysis.mode),

@@ -2004,5 +2004,6 @@
   "unsafe analysis file location": "分析文件的位置不安全。",
   "{error}. Analysis rollback also failed: {restore}": "{error}。还原分析数据也失败了：{restore}",
   "{path} is not an absolute file path": "{path} 不是绝对文件路径。",
-  "LINK CUE (mixer headphones)": "LINK CUE (mixer headphones)"
+  "LINK MONITOR": "LINK MONITOR",
+  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers"
 }

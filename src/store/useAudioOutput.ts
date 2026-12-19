@@ -12,6 +12,23 @@ import { useEffect } from "react";
 
 import { getBackend } from "@/ipc/client";
 
+/**
+ * LINK MONITOR, handed to the engine the same way: at start and on change.
+ * The engine starts with it off, so a choice left on is pushed at launch.
+ */
+export function useLinkMonitor(on: boolean): void {
+  useEffect(() => {
+    void (async () => {
+      try {
+        const backend = await getBackend();
+        await backend.setLinkMonitor(on);
+      } catch {
+        // No engine behind this build; the choice is still remembered.
+      }
+    })();
+  }, [on]);
+}
+
 export function useAudioOutput(outputDevice: string | null): void {
   useEffect(() => {
     void (async () => {

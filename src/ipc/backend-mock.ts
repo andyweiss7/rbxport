@@ -3080,6 +3080,7 @@ export function createMockBackend(options: MockOptions = {}): Backend {
     // and the picker says so rather than inventing devices.
     audioDevices: () => wait({ devices: [], default: null, chosen: null }),
     setAudioDevice: () => wait(undefined),
+    setLinkMonitor: () => wait(undefined),
     // Held and given back clamped as the engine would, so the controls in
     // Settings behave in a browser.
     // A browser has nothing to update, so this offers a pretend version two

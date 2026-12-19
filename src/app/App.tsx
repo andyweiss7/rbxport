@@ -70,7 +70,7 @@ import {
 } from "@/lib/session";
 import { startWindowDrag, toggleWindowMaximise } from "@/lib/windowDrag";
 import { AppCost } from "@/views/topbar/AppCost";
-import { useAudioOutput } from "@/store/useAudioOutput";
+import { useAudioOutput, useLinkMonitor } from "@/store/useAudioOutput";
 import { useLimiter } from "@/store/useLimiter";
 import { onPreviewError, stopPreview } from "@/store/usePreview";
 import { useUpdater } from "@/store/useUpdater";
@@ -683,6 +683,7 @@ function AppBody() {
   // change, from this window or the Preferences window's storage event.
   const audioPrefs = prefs.preferences.audio;
   useAudioOutput(audioPrefs.outputDevice);
+  useLinkMonitor(audioPrefs.linkMonitor);
   useEffect(() => {
     void (async () => {
       const backend = await getBackend();

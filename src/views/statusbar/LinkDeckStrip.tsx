@@ -191,6 +191,17 @@ function PlayerDeck({
   onDrop?: ((playerNumber: number) => void) | undefined;
 }) {
   const loaded = player.loaded !== null;
+  // The deck under the pointer stands out from the others that would take
+  // the drop. Enter and leave fire for every child crossed, so they are
+  // counted rather than trusted one by one.
+  const [over, setOver] = useState(false);
+  const depth = useRef(0);
+  useEffect(() => {
+    if (!droppable) {
+      depth.current = 0;
+      setOver(false);
+    }
+  }, [droppable]);
   return (
     <div
       className={styles.deck}
@@ -198,13 +209,32 @@ function PlayerDeck({
       data-loaded={loaded || undefined}
       data-playing={player.playing || undefined}
       data-drop-target={droppable ? true : undefined}
+      data-drop-over={droppable && over ? true : undefined}
       aria-label={`Player ${player.number}`}
-      onDragEnter={droppable ? takePlayerDrag : undefined}
+      onDragEnter={
+        droppable
+          ? (e) => {
+              takePlayerDrag(e);
+              depth.current += 1;
+              setOver(true);
+            }
+          : undefined
+      }
       onDragOver={droppable ? takePlayerDrag : undefined}
+      onDragLeave={
+        droppable
+          ? () => {
+              depth.current = Math.max(0, depth.current - 1);
+              if (depth.current === 0) setOver(false);
+            }
+          : undefined
+      }
       onDrop={
         droppable && onDrop
           ? (e) => {
               e.preventDefault();
+              depth.current = 0;
+              setOver(false);
               onDrop(player.number);
             }
           : undefined

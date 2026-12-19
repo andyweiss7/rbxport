@@ -12,7 +12,8 @@ test("a selected row's Key cell opens a list and saves the choice", async ({ pag
   await row.click();
   const cell = row.locator('[data-col="key"]');
   const before = (await cell.textContent()) ?? "";
-  await cell.dblclick();
+  // A click on a selected row's cell edits it; a double click would load the track.
+  await cell.click();
 
   const list = row.getByRole("combobox", { name: "Key" });
   await expect(list).toBeVisible();

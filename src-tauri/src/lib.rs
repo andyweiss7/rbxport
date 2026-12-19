@@ -544,8 +544,6 @@ pub fn run() {
                 });
                 app.manage(mounts);
             }
-            // Before the menu, whose check mark reads it.
-            crate::link_cue::restore(app.handle());
             app.set_menu(crate::menu::build(app.handle())?)?;
             // Windows: paths of files dropped from Explorer onto a playlist.
             #[cfg(windows)]
@@ -664,6 +662,7 @@ pub fn run() {
             commands::set_master_level,
             commands::audio_devices,
             commands::set_audio_device,
+            link_cue::set_link_monitor,
             commands::master_limiter,
             commands::set_master_limiter,
             update::check_for_update,

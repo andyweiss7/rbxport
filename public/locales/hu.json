@@ -2001,5 +2001,6 @@
   "unsafe analysis file location": "Az elemzési fájl helye nem biztonságos.",
   "{error}. Analysis rollback also failed: {restore}": "{error}. Az elemzés visszaállítása sem sikerült: {restore}",
   "{path} is not an absolute file path": "A(z) {path} nem abszolút fájlelérési út.",
-  "LINK CUE (mixer headphones)": "LINK CUE (mixer headphones)"
+  "LINK MONITOR": "LINK MONITOR",
+  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers"
 }

@@ -1,14 +1,14 @@
 //! LINK CUE: the decks and the preview heard in a DJM's headphone cue
 //! rather than on the computer, as rekordbox's Link Monitor does.
 //!
-//! A View menu check item turns it on. While it is on, both engines (the
+//! Preferences › Audio › LINK MONITOR turns it on, as in rekordbox; the
+//! interface keeps the choice and sends it at launch. While it is on, both engines (the
 //! decks and the browser's preview) render into a [`PacedSink`] instead of
 //! the audio device, and the LINK session's port 50004 hands their sum to
 //! the mixer 7 ms at a time, at the mixer's pace (`rbl_link::cue`). With no
 //! mixer asking, the sinks pace themselves and the audio goes nowhere, as
 //! it would on a device nobody listens to.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -20,17 +20,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// The output id the player opens a [`PacedSink`] for, in place of a device.
 pub const DEVICE: &str = "rbxport:link-cue";
-/// The menu item's id, which is also what its click sends.
-pub const MENU_ID: &str = "link-cue";
-/// The file whose presence says LINK CUE was left on.
-const SAVED: &str = "link-cue-on";
-
-/// Whether LINK CUE is on, for the menu's check mark.
+/// Whether LINK CUE is on.
 static ON: AtomicBool = AtomicBool::new(false);
-
-pub fn is_on() -> bool {
-    ON.load(Ordering::SeqCst)
-}
 
 /// The engines' paced sinks, summed into what the mixer hears.
 #[derive(Default)]
@@ -102,37 +93,14 @@ pub fn shared() -> Arc<LinkCue> {
     }))
 }
 
-fn saved_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|dir| dir.join(SAVED))
-}
-
-/// LINK CUE as it was left, at launch; before the menu is built.
-pub fn restore<R: Runtime>(app: &AppHandle<R>) {
-    if saved_path(app).is_some_and(|path| path.exists()) {
-        apply(app, true);
+/// Turns LINK CUE on or off: the decks reload into the new output.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value, reason = "Tauri injects the AppHandle by value")]
+pub fn set_link_monitor<R: Runtime>(app: AppHandle<R>, on: bool) {
+    if ON.swap(on, Ordering::SeqCst) == on {
+        return;
     }
-}
-
-/// The menu item was clicked: turn LINK CUE over and remember it.
-pub fn toggle<R: Runtime>(app: &AppHandle<R>) {
-    let on = !is_on();
-    apply(app, on);
-    if let Some(path) = saved_path(app) {
-        let saved = if on {
-            path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, b""))
-        } else {
-            std::fs::remove_file(&path).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
-        };
-        if let Err(error) = saved {
-            tracing::warn!(%error, "LINK CUE setting not saved");
-        }
-    }
-}
-
-fn apply<R: Runtime>(app: &AppHandle<R>, on: bool) {
-    ON.store(on, Ordering::SeqCst);
-    tracing::info!(on, "LINK CUE");
-    crate::menu::set_link_cue_checked(app, on);
+    tracing::info!(on, "LINK MONITOR");
     // The preview follows the decks' output at its next start.
     let dropped = app.try_state::<Arc<crate::player::Player>>().is_some_and(|player| player.set_link_cue(on));
     if dropped {

@@ -1998,5 +1998,6 @@
   "unsafe analysis file location": "De locatie van het analysebestand is onveilig.",
   "{error}. Analysis rollback also failed: {restore}": "{error}. Het terugzetten van de analyse is ook mislukt: {restore}",
   "{path} is not an absolute file path": "{path} is geen absoluut bestandspad.",
-  "LINK CUE (mixer headphones)": "LINK CUE (mixer headphones)"
+  "LINK MONITOR": "LINK MONITOR",
+  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers"
 }

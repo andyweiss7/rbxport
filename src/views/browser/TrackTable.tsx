@@ -55,6 +55,9 @@ import { usePlayedTracks } from "@/store/usePlayedTracks";
 import type { KeyDisplay } from "@/ipc/types";
 import { ColumnMenu } from "./ColumnMenu";
 import { createDragAutoscroll } from "@/lib/dragAutoscroll";
+
+/** How long a drag rests at the top or bottom of the rows before they scroll. */
+const DRAG_AUTOSCROLL_DWELL_MS = 350;
 import { setRowDragImage } from "./dragGhost";
 import { keyMap } from "@/lib/keyPresets";
 import { detectPlatform, dispatch, isTyping, type Action } from "@/lib/shortcuts";
@@ -262,7 +265,7 @@ const EditableCell = memo(function EditableCell({
    * double click does.
    */
   onClick: boolean;
-  /** Titles retain the row's double-click gesture for loading a track. */
+  /** The cell leaves its double click to the row, which loads the track. */
   doubleClickLoads?: boolean;
   tip: string | undefined;
 }) {
@@ -295,10 +298,9 @@ const EditableCell = memo(function EditableCell({
         onEditBlocked();
         return;
       }
-      // Only a title needs a grace period: its double click belongs to the
-      // row and loads the track. Every other field owns its double click, so
-      // deferring the editor only creates a window in which another pointer
-      // press can cancel a valid second-click edit.
+      // A cell whose double click loads the track needs a grace period, so
+      // the second click of that double click does not open the editor. A
+      // cell that owns its double click opens at once.
       if (!doubleClickLoads) {
         setDraft(value);
         setEditing(true);
@@ -329,12 +331,11 @@ const EditableCell = memo(function EditableCell({
         } : undefined}
         onDoubleClick={(e) => {
           cancelPendingEdit();
-          // Only a title cell hands its double click to the row, to load the
-          // track — every other editable cell opens on it regardless of
-          // click-to-edit, including the double click that both selects an
-          // unselected row and opens the cell in the same gesture (the first
-          // click's selection flips `onClick` true before the second click
-          // lands, which used to make this handler defer to the row here).
+          // A cell that loads on a double click hands it to the row. Any
+          // other opens on it, including the double click that both selects
+          // an unselected row and opens the cell in the same gesture (the
+          // first click's selection flips `onClick` true before the second
+          // click lands).
           if (doubleClickLoads) return;
           e.stopPropagation();
           begin();
@@ -722,6 +723,7 @@ const TrackRow = memo(function TrackRow({
               // A click edits only a selected row's comment; on any other
               // row the click is a selection, as it has to be.
               onClick={clickToEdit && selected}
+              doubleClickLoads={clickToEdit}
               tip={
                 tooltips
                   ? clickToEdit
@@ -753,7 +755,10 @@ const TrackRow = memo(function TrackRow({
                 col={col.key}
                 onCommit={(next) => onEditField(row.id, field, next)}
                 onClick={(clickToEdit || col.key === "title") && selected}
-                doubleClickLoads={col.key === "title"}
+                // As in rekordbox: with click-to-edit (Double-click to edit
+                // off), a double click anywhere on the row loads the track,
+                // and only a title keeps it under Double-click to edit.
+                doubleClickLoads={col.key === "title" || clickToEdit}
                 tip={
                   tooltips
                     ? `${col.label} — ${clickToEdit || col.key === "title" ? "click" : "double-click"} to edit`
@@ -811,6 +816,7 @@ const TrackRow = memo(function TrackRow({
                 choiceLabel={(color) => color === "0" ? t("No Color") : colorNameOf(colorNames, color)}
                 onCommit={(color) => onEditColor(row.id, color)}
                 onClick={clickToEdit && selected}
+                doubleClickLoads={clickToEdit}
                 onEditBlocked={onEditBlocked}
                 tip={undefined}
               />
@@ -1851,6 +1857,9 @@ export const TrackTable = memo(function TrackTable({
       // the same task as the scroll, as rekordbox moves its marker in the
       // same pass: a line drawn a render later is a frame on the wrong row.
       (_x, y) => flushSync(() => reorderAtPoint(y)),
+      // A track dragged out of the list (to a CDJ in the LINK strip below
+      // it) crosses the bottom zone: only a pointer that rests there scrolls.
+      DRAG_AUTOSCROLL_DWELL_MS,
     ),
   );
   useEffect(() => () => autoscroll.stop(), [autoscroll]);

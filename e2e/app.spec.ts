@@ -882,9 +882,22 @@ test("a track loads into the player on a double-click, not a click", async ({ pa
   await expect(title).toHaveText(text);
 });
 
-test("editing a comment does not also load the track", async ({ page }) => {
-  // The comment cell opens its editor on a double-click, which would otherwise
-  // reach the row underneath and start playback.
+test("double-clicking a comment or an artist loads the track, as in rekordbox", async ({ page }) => {
+  // With click-to-edit (Double-click to edit off), a double click anywhere on
+  // a row loads its track; a click on a selected row's cell edits it.
+  await page.goto("/?writable=1");
+  await expect(page.getByTestId("browser-title")).toContainText("Tracks)");
+  await page.locator('[role="gridcell"][data-col="comment"]').first().dblclick();
+  await expect(page.locator('[role="gridcell"][data-col="comment"] input')).toHaveCount(0);
+  await expect(page.getByTestId("player-title")).not.toHaveText("");
+  const loaded = await page.getByTestId("player-title").innerText();
+  await page.locator('[role="gridcell"][data-col="artist"]').nth(3).dblclick();
+  await expect(page.locator('[role="gridcell"][data-col="artist"] input')).toHaveCount(0);
+  await expect(page.getByTestId("player-title")).not.toHaveText(loaded);
+});
+
+test("with Double-click to edit on, a double click edits a comment instead", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("rbl.preferences", JSON.stringify({ advanced: { doubleClickToEdit: true, protectLibrary: false } })));
   await page.goto("/?writable=1");
   await expect(page.getByTestId("browser-title")).toContainText("Tracks)");
   await page.locator('[role="gridcell"][data-col="comment"]').first().dblclick();
@@ -1379,7 +1392,8 @@ test("a comment is edited in place, and Escape abandons the edit", async ({ page
   const cell = page.locator('[role="gridcell"][data-col="comment"]').nth(3);
   const before = await cell.innerText();
 
-  await cell.dblclick();
+  await cell.click();
+  await cell.click();
   const field = page.getByRole("textbox", { name: "Comment" });
   await field.fill("changed my mind");
   await field.press("Escape");
@@ -1393,7 +1407,8 @@ test("a comment commits on Enter", async ({ page }) => {
   // Past the remount once the session is restored, which would close the field.
   await expect(page.getByTestId("browser-title")).toContainText("Tracks)");
   const cell = page.locator('[role="gridcell"][data-col="comment"]').nth(3);
-  await cell.dblclick();
+  await cell.click();
+  await cell.click();
   const field = page.getByRole("textbox", { name: "Comment" });
   await field.fill("5A - Am - 128");
   await field.press("Enter");
@@ -1407,9 +1422,9 @@ test("a second single click edits a selected comment", async ({ page }) => {
   await cell.click();
   await expect(cell.locator("input")).toHaveCount(0);
   await cell.click();
-  // Non-title fields do not need to wait for the title's double-click-to-load
-  // grace period; the second click opens the field in the same event turn.
-  await expect(cell.locator("input")).toBeFocused({ timeout: 250 });
+  // Its double click loads the track, as a title's does, so the field opens
+  // after the same grace period.
+  await expect(cell.locator("input")).toBeFocused();
 });
 
 test("the metadata columns are typed over in the list, and Escape abandons", async ({ page }) => {
@@ -1418,7 +1433,8 @@ test("the metadata columns are typed over in the list, and Escape abandons", asy
 
   // Artist commits on Enter and the row shows it without a reload.
   const artist = page.locator('[role="gridcell"][data-col="artist"]').nth(3);
-  await artist.dblclick();
+  await artist.click();
+  await artist.click();
   const field = page.getByRole("textbox", { name: "Artist" });
   await expect(field).toBeVisible();
   await field.fill("Edited Artist Name");
@@ -1431,7 +1447,8 @@ test("the metadata columns are typed over in the list, and Escape abandons", asy
   // the same way but are not columns the list shows by default.
   const label = page.locator('[role="gridcell"][data-col="label"]').nth(2);
   const was = await label.innerText();
-  await label.dblclick();
+  await label.click();
+  await label.click();
   const labelField = page.getByRole("textbox", { name: "Label" });
   await labelField.fill("Should Not Stick");
   await labelField.press("Escape");
@@ -1547,7 +1564,9 @@ test("editing follows rekordbox opening and closing without reloading", async ({
 test("with the library held by rekordbox the cells are not editable at all", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("browser-title")).toContainText("Tracks)");
-  await page.locator('[role="gridcell"][data-col="artist"]').nth(3).dblclick();
+  const artist = page.locator('[role="gridcell"][data-col="artist"]').nth(3);
+  await artist.click();
+  await artist.click();
   await expect(page.locator('[role="gridcell"][data-col="artist"] input')).toHaveCount(0);
   const warning = page.getByRole("contentinfo").getByRole("alert");
   await expect(warning).toHaveText("Editing is locked while rekordbox is running. Quit rekordbox to enable editing.");
@@ -1644,7 +1663,8 @@ test("an edited comment shows before the backend catches up", async ({ page }) =
   // Past the remount once the session is restored, which would close the field.
   await expect(page.getByTestId("browser-title")).toContainText("Tracks)");
   const cell = page.locator('[role="gridcell"][data-col="comment"]').nth(3);
-  await cell.dblclick();
+  await cell.click();
+  await cell.click();
   const field = page.getByRole("textbox", { name: "Comment" });
   await field.fill("shown at once");
   await field.press("Enter");

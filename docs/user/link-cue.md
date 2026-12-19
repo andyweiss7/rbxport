@@ -8,12 +8,12 @@ player.
 ## Turning it on
 
 1. Turn LINK on and connect the computer to the mixer's network.
-2. Check **View › LINK CUE (mixer headphones)**. The setting is kept between
-   launches.
+2. In **Preferences › Audio**, check **LINK MONITOR › Use "LINK MONITOR" of
+   Pioneer DJ Mixers**, as in rekordbox. The setting is kept between launches.
 3. Press **LINK CUE** on the mixer, then play a track on a deck or in the
    browser's preview.
 
-While the item is checked, the decks and the preview play into the mixer
+While it is checked, the decks and the preview play into the mixer
 instead of the computer's audio output. Uncheck it to hear them on the computer
 again. The LINK panel's mixer cell lights its **LINK CUE** lamp while the
 mixer's button is on.

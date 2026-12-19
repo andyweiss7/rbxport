@@ -2004,5 +2004,6 @@
   "unsafe analysis file location": "A localização do ficheiro de análise não é segura.",
   "{error}. Analysis rollback also failed: {restore}": "{error}. Também não foi possível restaurar a análise: {restore}",
   "{path} is not an absolute file path": "{path} não é um caminho de ficheiro absoluto.",
-  "LINK CUE (mixer headphones)": "LINK CUE (mixer headphones)"
+  "LINK MONITOR": "LINK MONITOR",
+  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers"
 }

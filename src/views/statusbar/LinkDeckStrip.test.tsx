@@ -213,6 +213,35 @@ describe("LinkDeckStrip", () => {
     expect(dropped).toEqual([3]);
   });
 
+  it("marks only the deck under the dragged track, through its children", () => {
+    render({
+      peers: [peer()],
+      link: on([cdj({ number: 1 }), cdj({ number: 2, address: "192.168.1.153" })]),
+      onToggle: () => {},
+      dragging: true,
+      onDropToPlayer: () => {},
+    });
+    const [one, two] = [...host.querySelectorAll("[data-drop-target]")];
+    const fire = (target: Element | null | undefined, type: string) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: { dropEffect: "none" } });
+      act(() => { target?.dispatchEvent(event); });
+    };
+    expect(host.querySelector("[data-drop-over]")).toBeNull();
+    fire(one, "dragenter");
+    // Into a child and out of it again: still over the deck.
+    fire(one?.firstElementChild, "dragenter");
+    fire(one, "dragleave");
+    expect(one?.hasAttribute("data-drop-over")).toBe(true);
+    expect(two?.hasAttribute("data-drop-over")).toBe(false);
+    fire(one, "dragleave");
+    expect(one?.hasAttribute("data-drop-over")).toBe(false);
+    fire(two, "dragenter");
+    expect(two?.hasAttribute("data-drop-over")).toBe(true);
+    fire(two, "drop");
+    expect(host.querySelector("[data-drop-over]")).toBeNull();
+  });
+
   // #435: an XDJ-RX3 sits on the link as decks 9 and 10, both announced with
   // device type 0x07. The backend reads that type as "player" (src-tauri
   // link.rs `kind_name`); 1.6.0 read it as "device", which drew each deck as

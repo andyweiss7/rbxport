@@ -117,3 +117,34 @@ describe("createDragAutoscroll", () => {
     auto.stop();
   });
 });
+
+describe("createDragAutoscroll with a dwell", () => {
+  it("does not scroll a drag that crosses the zone, and scrolls one that rests in it", () => {
+    vi.useFakeTimers();
+    try {
+      const moves: number[] = [];
+      const scroller = createDragAutoscroll(
+        () => ({ top: 0, bottom: 300 }),
+        (dy) => { moves.push(dy); return true; },
+        undefined,
+        350,
+      );
+      // Into the bottom zone and straight out, below the list.
+      scroller.move(10, 290);
+      scroller.move(10, 320 - 300 + 150);
+      vi.advanceTimersByTime(1000);
+      expect(moves).toEqual([]);
+      scroller.stop();
+
+      // Into the zone and resting there: it scrolls once the dwell is over.
+      scroller.move(10, 290);
+      vi.advanceTimersByTime(200);
+      expect(moves).toEqual([]);
+      vi.advanceTimersByTime(200);
+      expect(moves.length).toBeGreaterThan(0);
+      scroller.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

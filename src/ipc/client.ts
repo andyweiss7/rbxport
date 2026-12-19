@@ -510,6 +510,7 @@ async function realBackend(): Promise<Backend> {
     setMasterLevel: (level) => invoke<void>("set_master_level", { level }),
     audioDevices: () => invoke<AudioDevices>("audio_devices"),
     setAudioDevice: (device) => invoke<void>("set_audio_device", { device }),
+    setLinkMonitor: (on) => invoke<void>("set_link_monitor", { on }),
     checkForUpdate: () => invoke<UpdateCheck>("check_for_update"),
     readyUpdate: () => invoke<UpdateReady | null>("ready_update"),
     downloadUpdate: () => invoke<UpdateReady>("download_update"),

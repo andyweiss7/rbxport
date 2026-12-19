@@ -17,7 +17,7 @@ import { CEILING_DB, DEFAULT_LIMITER, INPUT_GAIN_DB, RELEASE_MS } from "@/store/
 import { usePreferencesContext } from "@/store/usePreferences";
 import styles from "./Preferences.module.css";
 import limiterStyles from "./MasterLimiter.module.css";
-import { Button, Note, Radios, Section, Select, Separator, Slider, Sub, Toggle } from "./controls";
+import { Button, Checkbox, Note, Radios, Section, Select, Separator, Slider, Sub, Toggle } from "./controls";
 
 export type AudioTab = "configuration";
 
@@ -98,6 +98,26 @@ export function AudioPane({ limiter, onLimiterChange, reduction, vu, peakLeft = 
 
   return (
     <>
+    <Section title="LINK MONITOR">
+      <Checkbox
+        label={'Use "LINK MONITOR" of Pioneer DJ Mixers'}
+        checked={prefs.linkMonitor}
+        onChange={(linkMonitor) => {
+          // Remembered first, then pushed directly, as the output device is:
+          // this pane can be in a window with no App behind it.
+          set({ linkMonitor });
+          void (async () => {
+            try {
+              const backend = await getBackend();
+              await backend.setLinkMonitor(linkMonitor);
+            } catch {
+              // No engine behind this build; the choice is still kept.
+            }
+          })();
+        }}
+      />
+    </Section>
+
     <Section title="Audio" label="Audio output">
       {audio && audio.devices.length > 0 ? (
         <>

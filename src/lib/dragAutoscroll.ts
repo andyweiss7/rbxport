@@ -68,9 +68,17 @@ export function createDragAutoscroll(
    * worked out again there.
    */
   scrolled?: (clientX: number, clientY: number) => void,
+  /**
+   * How long the pointer must stay in a zone before the list starts to move.
+   * A drag on its way out of the list (to a player below it) crosses the
+   * bottom zone without stopping, and should not scroll the list behind it.
+   */
+  dwellMs = 0,
 ): DragAutoscroll {
   let at: { x: number; y: number } | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /** When the pointer entered the zone it is in; null outside both. */
+  let zoneSince: number | null = null;
 
   /** One step at the last position; true when it scrolled. */
   const step = () => {
@@ -91,12 +99,30 @@ export function createDragAutoscroll(
     move(x, y) {
       const moved = !at || at.x !== x || at.y !== y;
       at = { x, y };
+      if (dwellMs > 0) {
+        const box = rows();
+        const inZone = box !== null && autoscrollStep(y, box.top, box.bottom) !== 0;
+        if (!inZone) {
+          // Out of the zone: forget it, and a pending start with it.
+          if (zoneSince !== null && timer !== null) clearTimeout(timer);
+          if (zoneSince !== null) timer = null;
+          zoneSince = null;
+          return;
+        }
+        if (zoneSince === null) {
+          zoneSince = Date.now();
+          if (timer === null) timer = setTimeout(repeat, dwellMs);
+          return;
+        }
+        if (Date.now() - zoneSince < dwellMs) return;
+      }
       if (moved && step() && timer === null) timer = setTimeout(repeat, AUTOSCROLL_REPEAT_MS);
     },
     stop() {
       if (timer !== null) clearTimeout(timer);
       timer = null;
       at = null;
+      zoneSince = null;
     },
   };
 }

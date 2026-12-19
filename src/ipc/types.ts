@@ -794,6 +794,8 @@ export interface Backend {
   audioDevices(): Promise<AudioDevices>;
   /** Choose one, or `null` for the system's own. Takes effect on the next play. */
   setAudioDevice(device: string | null): Promise<void>;
+  /** LINK MONITOR: play into a Pioneer DJ mixer's LINK CUE instead of the device. */
+  setLinkMonitor(on: boolean): Promise<void>;
   /**
    * Asks the download server for the newest version.
    *
