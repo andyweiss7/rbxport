@@ -10,7 +10,9 @@ runs on macOS, Windows and Linux (on Windows, allow it through the firewall).
     python3 fake_a9.py --ip 192.168.1.27 --number 33
     python3 fake_a9.py --ip 192.168.1.27 --claim     # with the A9's power-on claims
 
-Ctrl+C to stop. Each player's touch audio is written to touch_<player>.wav
+Opened with no option (a double-click), it runs the whole test by itself:
+three tries of 30 s each (number 34, 33, then 33 with the power-on claims).
+Touch the waveforms on both CDJs during each try. Ctrl+C to stop early. Each player's touch audio is written to touch_<player>.wav
 next to the script, and every line is also written to fake_a9.log.
 
 Packet layouts: Deep Symmetry's dysentery (touch_audio.adoc, by nudge) and
@@ -158,23 +160,28 @@ class Lab:
         self.elected = 0
         self.wavs = {}
         self.counts = {}
+        self.total = {}
         self.lock = threading.Lock()
         self.run = True
 
     # ---- announce port: keep-alives in and out
+    def claims(self):
+        """A real DJM-A9's power-on number claims, for the number now in use."""
+        for kind in (0x00, 0x02, 0x04):
+            for k in (1, 2, 3):
+                if kind == 0x00:
+                    body = bytes([k, 3]) + self.mac
+                elif kind == 0x02:
+                    body = self.ip + self.mac + bytes([self.args.number, k, 3, 1])
+                else:
+                    body = bytes([self.args.number, k])
+                self.ann.sendto(ann(kind, body), (self.bcast, P_ANNOUNCE))
+                time.sleep(0.3)
+        log("power-on claims sent as number", self.args.number)
+
     def announce_loop(self):
         if self.args.claim:
-            for kind in (0x00, 0x02, 0x04):
-                for k in (1, 2, 3):
-                    if kind == 0x00:
-                        body = bytes([k, 3]) + self.mac
-                    elif kind == 0x02:
-                        body = self.ip + self.mac + bytes([self.args.number, k, 3, 1])
-                    else:
-                        body = bytes([self.args.number, k])
-                    self.ann.sendto(ann(kind, body), (self.bcast, P_ANNOUNCE))
-                    time.sleep(0.3)
-            log("power-on claims sent as number", self.args.number)
+            self.claims()
         while self.run:
             peers = max(1, len(self.devices))
             self.ann.sendto(keep_alive(self.args.number, self.mac, self.ip, peers, self.args), (self.bcast, P_ANNOUNCE))
@@ -255,6 +262,7 @@ class Lab:
             pcm = d[0x2C:0x2C + 0x540]
             with self.lock:
                 self.counts[dev] = self.counts.get(dev, 0) + 1
+                self.total[dev] = self.total.get(dev, 0) + 1
                 if any(pcm):
                     w = self.wavs.get(dev)
                     if w is None:
@@ -275,21 +283,56 @@ class Lab:
             log("as DJM-A9 #%d | CDJ-3000s: %s | audio packets in 5 s: %s | elected: %d"
                 % (self.args.number, cdjs, counts or "none", self.elected))
 
-    def start(self):
+    def sequence(self, phases, seconds):
+        """Tries each (number, claim) in turn, `seconds` each, then stops."""
+        found = []
+        for i, (number, claim) in enumerate(phases, 1):
+            self.args.number, self.args.claim = number, claim
+            self.elected = 0
+            with self.lock:
+                self.total = {}
+            log("=" * 70)
+            log("ESSAI %d/%d : fausse DJM-A9 numero %d%s -- TOUCHE LES WAVEFORMS DES DEUX CDJ PENDANT %d s"
+                % (i, len(phases), number, " avec les annonces de demarrage" if claim else "", seconds))
+            log("=" * 70)
+            if claim:
+                self.claims()
+            time.sleep(seconds)
+            with self.lock:
+                got = dict(self.total)
+            log("fin de l'essai %d : paquets audio recus des CDJ : %s" % (i, got or "aucun"))
+            if got:
+                found.append((number, claim, got))
+        log("=" * 70)
+        if found:
+            for number, claim, got in found:
+                log("RESULTAT : le CDJ a repondu a la DJM-A9 numero %d%s : %s"
+                    % (number, " avec annonces" if claim else "", got))
+        else:
+            log("RESULTAT : aucun CDJ n'a envoye de son, dans aucun essai")
+        log("termine : envoie fake_a9.log (et ecoute touch_*.wav s'il y en a)")
+
+    def start(self, phases=None, seconds=30):
         log("fake DJM-A9 #%d on %s (mac %s), broadcast %s; variant gen=%02x kind=%02x caps=%02x every=%.1fs%s"
             % (self.args.number, self.args.ip, self.mac.hex(":"), self.bcast, self.args.gen, self.args.kind,
                self.args.caps, self.args.every, ", NO timing" if self.args.no_timing else ""))
         for f in (self.announce_loop, self.hear_announce, self.hear_status, self.timing_loop, self.hear_touch, self.report_loop):
             threading.Thread(target=f, daemon=True).start()
         try:
-            while True:
-                time.sleep(1)
+            if phases:
+                time.sleep(4)  # hear the devices first
+                self.sequence(phases, seconds)
+            else:
+                while True:
+                    time.sleep(1)
         except KeyboardInterrupt:
+            pass
+        finally:
             self.run = False
             with self.lock:
                 for w in self.wavs.values():
                     w.close()
-            log("stopped; send fake_a9.log, and play touch_*.wav to hear what came")
+            log("arrete")
 
 
 def main():
@@ -304,11 +347,17 @@ def main():
     a.add_argument("--kind", type=lambda v: int(v, 0), default=0x03, help="keep-alive byte 0x34 (A9: 0x03)")
     a.add_argument("--caps", type=lambda v: int(v, 0), default=0x31, help="keep-alive byte 0x35 (A9: 0x31)")
     a.add_argument("--no-timing", action="store_true", help="send no timing: see whether a touch alone sends anything")
+    a.add_argument("--seconds", type=int, default=30, help="length of each try in the automatic run")
+    auto = len(sys.argv) == 1  # opened by a double-click: the whole test, by itself
     args = a.parse_args()
     log("fake_a9 demarre (%s, Python %s)" % (sys.platform, sys.version.split()[0]))
     if not args.ip:
         args.ip = find_ip()
-    Lab(args).start()
+    if auto:
+        log("test automatique : 3 essais de %d s (numero 34, 33, puis 33 avec annonces)" % args.seconds)
+        Lab(args).start(phases=[(34, False), (33, False), (33, True)], seconds=args.seconds)
+    else:
+        Lab(args).start()
 
 
 if __name__ == "__main__":
