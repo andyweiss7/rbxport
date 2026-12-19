@@ -6,12 +6,13 @@ try a variant in seconds, without rebuilding rbxport.
 Quit rbxport first (it uses the same ports). Python 3 only, no packages;
 runs on macOS, Windows and Linux (on Windows, allow it through the firewall).
 
-    python3 fake_a9.py --ip 192.168.1.27            # DJM-A9 as number 34
-    python3 fake_a9.py --ip 192.168.1.27 --number 33
+    python3 fake_a9.py --ip 192.168.1.27            # DJM-A9 as number 33
+    python3 fake_a9.py --ip 192.168.1.27 --unicast  # seen by the CDJs only
     python3 fake_a9.py --ip 192.168.1.27 --claim     # with the A9's power-on claims
 
 Opened with no option (a double-click), it runs the whole test by itself:
-three tries of 30 s each (number 34, 33, then 33 with the power-on claims).
+two tries of 30 s each: a DJM-A9 numbered 33 announced to the CDJ-3000s only
+(the real mixer never hears it), then to the whole link, to compare.
 Touch the waveforms on both CDJs during each try. Ctrl+C to stop early. Each player's touch audio is written to touch_<player>.wav
 next to the script, and every line is also written to fake_a9.log.
 
@@ -161,6 +162,7 @@ class Lab:
         self.wavs = {}
         self.counts = {}
         self.total = {}
+        self.protests = 0
         self.lock = threading.Lock()
         self.run = True
 
@@ -184,7 +186,13 @@ class Lab:
             self.claims()
         while self.run:
             peers = max(1, len(self.devices))
-            self.ann.sendto(keep_alive(self.args.number, self.mac, self.ip, peers, self.args), (self.bcast, P_ANNOUNCE))
+            packet = keep_alive(self.args.number, self.mac, self.ip, peers, self.args)
+            if self.args.unicast:
+                # to the CDJ-3000s only: the real mixer never hears a second 33
+                for _, ip in self.cdjs():
+                    self.ann.sendto(packet, (ip, P_ANNOUNCE))
+            else:
+                self.ann.sendto(packet, (self.bcast, P_ANNOUNCE))
             time.sleep(self.args.every)
 
     def hear_announce(self):
@@ -205,6 +213,9 @@ class Lab:
                     self.seen_ka.add(num)
                     log("device heard:", num, name, src, "type %02x" % typ, "| keep-alive", hexs(d, 0x36))
             elif kind in (0x00, 0x02, 0x04, 0x05, 0x08, 0x07):
+                if kind == 0x08:
+                    with self.lock:
+                        self.protests += 1
                 log("announce kind %02x from %s:" % (kind, src), hexs(d))
 
     # ---- status port: just log what is sent to the 'mixer'
@@ -286,30 +297,30 @@ class Lab:
     def sequence(self, phases, seconds):
         """Tries each (number, claim) in turn, `seconds` each, then stops."""
         found = []
-        for i, (number, claim) in enumerate(phases, 1):
-            self.args.number, self.args.claim = number, claim
+        for i, (number, claim, unicast) in enumerate(phases, 1):
+            self.args.number, self.args.claim, self.args.unicast = number, claim, unicast
             self.elected = 0
             with self.lock:
                 self.total = {}
+                self.protests = 0
             log("=" * 70)
+            how = (" avec les annonces de demarrage" if claim else "") + (
+                ", annoncee aux CDJ seulement (la DJM-2000 ne la voit pas)" if unicast else ", annoncee a tout le reseau")
             log("ESSAI %d/%d : fausse DJM-A9 numero %d%s -- TOUCHE LES WAVEFORMS DES DEUX CDJ PENDANT %d s"
-                % (i, len(phases), number, " avec les annonces de demarrage" if claim else "", seconds))
+                % (i, len(phases), number, how, seconds))
             log("=" * 70)
             if claim:
                 self.claims()
             time.sleep(seconds)
             with self.lock:
-                got = dict(self.total)
-            log("fin de l'essai %d : paquets audio recus des CDJ : %s" % (i, got or "aucun"))
-            if got:
-                found.append((number, claim, got))
+                got, protests = dict(self.total), self.protests
+            log("fin de l'essai %d : paquets audio recus des CDJ : %s | protestations 'numero deja pris' de la table : %d"
+                % (i, got or "aucun", protests))
+            found.append((i, got, protests))
         log("=" * 70)
-        if found:
-            for number, claim, got in found:
-                log("RESULTAT : le CDJ a repondu a la DJM-A9 numero %d%s : %s"
-                    % (number, " avec annonces" if claim else "", got))
-        else:
-            log("RESULTAT : aucun CDJ n'a envoye de son, dans aucun essai")
+        for i, got, protests in found:
+            log("RESULTAT essai %d : son des CDJ %s, protestations de la table : %d"
+                % (i, got or "AUCUN", protests))
         log("termine : envoie fake_a9.log (et ecoute touch_*.wav s'il y en a)")
 
     def start(self, phases=None, seconds=30):
@@ -340,12 +351,13 @@ def main():
     a.add_argument("--ip", help="this computer's address on the link, e.g. 192.168.1.27 (default: found by itself)")
     a.add_argument("--mac", help="this Mac's MAC on the link (default: read from ifconfig)")
     a.add_argument("--broadcast", help="the link's broadcast address (default: x.y.z.255)")
-    a.add_argument("--number", type=int, default=34, help="the DJM-A9's device number (a real one is 33)")
+    a.add_argument("--number", type=int, default=33, help="the DJM-A9's device number (33, as the real ones; the CDJs ignore 34)")
     a.add_argument("--claim", action="store_true", help="send the A9's power-on number claims first")
     a.add_argument("--every", type=float, default=2.0, help="seconds between keep-alives (A9: 2.0)")
     a.add_argument("--gen", type=lambda v: int(v, 0), default=0x02, help="keep-alive byte 0x21 (A9: 0x02)")
     a.add_argument("--kind", type=lambda v: int(v, 0), default=0x03, help="keep-alive byte 0x34 (A9: 0x03)")
     a.add_argument("--caps", type=lambda v: int(v, 0), default=0x31, help="keep-alive byte 0x35 (A9: 0x31)")
+    a.add_argument("--unicast", action="store_true", help="announce the DJM-A9 to the CDJ-3000s only, not to the whole link")
     a.add_argument("--no-timing", action="store_true", help="send no timing: see whether a touch alone sends anything")
     a.add_argument("--seconds", type=int, default=30, help="length of each try in the automatic run")
     auto = len(sys.argv) == 1  # opened by a double-click: the whole test, by itself
@@ -354,8 +366,8 @@ def main():
     if not args.ip:
         args.ip = find_ip()
     if auto:
-        log("test automatique : 3 essais de %d s (numero 34, 33, puis 33 avec annonces)" % args.seconds)
-        Lab(args).start(phases=[(34, False), (33, False), (33, True)], seconds=args.seconds)
+        log("test automatique : 2 essais de %d s (A9 numero 33 cachee a la DJM-2000, puis visible pour comparer)" % args.seconds)
+        Lab(args).start(phases=[(33, False, True), (33, False, False)], seconds=args.seconds)
     else:
         Lab(args).start()
 
