@@ -42,6 +42,36 @@ def log(*parts):
     LOG.write(line + "\n")
 
 
+def fail(message):
+    log("ERREUR:", message)
+    raise SystemExit(1)
+
+
+def find_ip(wait=15):
+    """This computer's address on the link: hear any Pro DJ Link device on
+    50000, then ask the system which of our addresses reaches it."""
+    log("recherche du reseau Pro DJ Link (jusqu'a %d s)..." % wait)
+    s = bind("", P_ANNOUNCE)
+    s.settimeout(1)
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        try:
+            d, (src, _) = s.recvfrom(2048)
+        except socket.timeout:
+            continue
+        if d.startswith(MAGIC):
+            s.close()
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            probe.connect((src, P_ANNOUNCE))
+            ip = probe.getsockname()[0]
+            probe.close()
+            log("appareil Pro DJ Link entendu a %s ; cet ordinateur y est %s" % (src, ip))
+            return ip
+    s.close()
+    fail("aucun appareil Pro DJ Link entendu : ce PC est-il branche sur le meme switch que la table et les CDJ, "
+         "et le pare-feu laisse-t-il passer Python ?")
+
+
 def hexs(data, n=0x40):
     return " ".join("%02x" % b for b in data[:n])
 
@@ -96,7 +126,7 @@ def mac_of(ip):
                 m = re.search(r"(?:ether|HWaddr)\s+([0-9a-fA-F:]{17})", block)
                 if m:
                     return bytes(int(x, 16) for x in m.group(1).split(":"))
-    sys.exit("no interface has the address %s: check --ip (ipconfig or ifconfig shows it)" % ip)
+    fail("aucune carte reseau n'a l'adresse %s : verifie --ip (ipconfig ou ifconfig la montre)" % ip)
 
 
 def bind(ip, port, any_addr=True):
@@ -108,7 +138,7 @@ def bind(ip, port, any_addr=True):
     try:
         s.bind(("" if any_addr else ip, port))
     except OSError as e:
-        sys.exit("port %d is taken (%s): quit rbxport and rekordbox first" % (port, e))
+        fail("le port %d est deja pris (%s) : quitte rbxport et rekordbox d'abord" % (port, e))
     return s
 
 
@@ -264,7 +294,7 @@ class Lab:
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("--ip", required=True, help="this Mac's address on the link, e.g. 192.168.1.27")
+    a.add_argument("--ip", help="this computer's address on the link, e.g. 192.168.1.27 (default: found by itself)")
     a.add_argument("--mac", help="this Mac's MAC on the link (default: read from ifconfig)")
     a.add_argument("--broadcast", help="the link's broadcast address (default: x.y.z.255)")
     a.add_argument("--number", type=int, default=34, help="the DJM-A9's device number (a real one is 33)")
@@ -274,8 +304,22 @@ def main():
     a.add_argument("--kind", type=lambda v: int(v, 0), default=0x03, help="keep-alive byte 0x34 (A9: 0x03)")
     a.add_argument("--caps", type=lambda v: int(v, 0), default=0x31, help="keep-alive byte 0x35 (A9: 0x31)")
     a.add_argument("--no-timing", action="store_true", help="send no timing: see whether a touch alone sends anything")
-    Lab(a.parse_args()).start()
+    args = a.parse_args()
+    log("fake_a9 demarre (%s, Python %s)" % (sys.platform, sys.version.split()[0]))
+    if not args.ip:
+        args.ip = find_ip()
+    Lab(args).start()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        pass
+    except Exception as e:  # anything else, logged rather than lost with the window
+        import traceback
+        log("ERREUR inattendue:", e)
+        LOG.write(traceback.format_exc())
+    finally:
+        if os.name == "nt":
+            input("Appuie sur Entree pour fermer cette fenetre.")
