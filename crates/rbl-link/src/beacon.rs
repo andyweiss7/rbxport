@@ -498,6 +498,21 @@ impl Beacon {
         Arc::new(move |address| shared.lock().players.values().any(|p| p.address == address))
     }
 
+    /// The CDJ-3000s on the link (the 3000X too), by number and address:
+    /// the players whose touch cue LINK CUE can relay.
+    pub fn touch_players(&self) -> crate::cue::TouchPlayers {
+        let shared = Arc::clone(&self.shared);
+        Arc::new(move || {
+            shared
+                .lock()
+                .players
+                .values()
+                .filter(|p| p.kind == DeviceType::Cdj && p.name.contains("3000"))
+                .map(|p| (p.number, p.address))
+                .collect()
+        })
+    }
+
     /// Every player heard from, in device-number order.
     pub fn players(&self) -> Vec<Player> {
         let mut players: Vec<Player> = self.shared.lock().players.values().cloned().collect();

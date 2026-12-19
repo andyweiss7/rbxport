@@ -796,6 +796,8 @@ export interface Backend {
   setAudioDevice(device: string | null): Promise<void>;
   /** LINK MONITOR: play into a Pioneer DJ mixer's LINK CUE instead of the device. */
   setLinkMonitor(on: boolean): Promise<void>;
+  /** Relay the CDJ-3000s' Touch Cue to a mixer without it (experimental). */
+  setTouchRelay(on: boolean): Promise<void>;
   /**
    * Asks the download server for the newest version.
    *

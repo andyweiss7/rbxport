@@ -29,6 +29,20 @@ export function useLinkMonitor(on: boolean): void {
   }, [on]);
 }
 
+/** The CDJ-3000 Touch Cue relay, handed to the engine the same way. */
+export function useTouchRelay(on: boolean): void {
+  useEffect(() => {
+    void (async () => {
+      try {
+        const backend = await getBackend();
+        await backend.setTouchRelay(on);
+      } catch {
+        // No engine behind this build; the choice is still remembered.
+      }
+    })();
+  }, [on]);
+}
+
 export function useAudioOutput(outputDevice: string | null): void {
   useEffect(() => {
     void (async () => {

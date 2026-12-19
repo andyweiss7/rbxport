@@ -2000,5 +2000,6 @@
   "{error}. Analysis rollback also failed: {restore}": "{error}. 분석 데이터 복원도 실패했습니다: {restore}",
   "{path} is not an absolute file path": "{path} 경로는 절대 파일 경로가 아닙니다.",
   "LINK MONITOR": "LINK MONITOR",
-  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers"
+  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers",
+  "Relay CDJ-3000 Touch Cue to mixers without it (experimental)": "Relay CDJ-3000 Touch Cue to mixers without it (experimental)"
 }

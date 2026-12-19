@@ -1999,5 +1999,6 @@
   "{error}. Analysis rollback also failed: {restore}": "{error}. Het terugzetten van de analyse is ook mislukt: {restore}",
   "{path} is not an absolute file path": "{path} is geen absoluut bestandspad.",
   "LINK MONITOR": "LINK MONITOR",
-  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers"
+  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers",
+  "Relay CDJ-3000 Touch Cue to mixers without it (experimental)": "Relay CDJ-3000 Touch Cue to mixers without it (experimental)"
 }

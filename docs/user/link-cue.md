@@ -30,6 +30,29 @@ takes no audio from a computer.
 A CDJ-3000 that uses touch cue takes the mixer's cue over. rbxport takes it back
 the next time playback starts.
 
+## CDJ-3000 Touch Cue on older mixers (experimental)
+
+A CDJ-3000 streams its Touch Cue and Touch Preview only to a mixer that asks it
+to: the DJM-900NXS2, the DJM-V10 and the DJM-A9. A DJM-2000 or a DJM-900NXS
+takes LINK CUE audio from a computer but never asks a player.
+
+Check **Preferences › Audio › LINK MONITOR › Relay CDJ-3000 Touch Cue to mixers
+without it (experimental)** and rbxport does the mixer's part for the CDJ-3000s:
+it passes each timing packet the mixer sends it on to every CDJ-3000 on the
+link, in the mixer's name, hands the cue to the player you touch, and plays the
+audio that player sends into the mixer's LINK CUE as its own. While a CDJ-3000
+sends sound it comes ahead of rbxport's own playback.
+
+Press **LINK CUE** on the mixer, then touch a CDJ-3000's waveform. LINK must be
+on and the mixer must already hear rbxport, as for LINK MONITOR.
+
+This has not yet been tried on hardware. A player might only take timing from
+the mixer itself. The log files (`~/Library/Application
+Support/rbxport/logs` on macOS) says how far it got: `touch relay: passing the
+mixer's timing to a CDJ-3000`, then `touch relay: first audio from a player`
+and `touch relay: player elected`. Leave it unchecked with a DJM-900NXS2, V10
+or A9: those ask the players themselves.
+
 ## Limits
 
 - Only one mixer is answered at a time: the first one heard.

@@ -110,6 +110,17 @@ pub fn set_link_monitor<R: Runtime>(app: AppHandle<R>, on: bool) {
     }
 }
 
+/// Relays the CDJ-3000s' Touch Cue to a mixer that cannot take it from
+/// them (experimental; `rbl_link::cue`).
+#[tauri::command]
+pub fn set_touch_relay(on: bool) {
+    let cue = shared();
+    if cue.touch_relay() != on {
+        tracing::info!(on, "CDJ-3000 touch relay");
+        cue.set_touch_relay(on);
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::float_cmp, clippy::cast_possible_truncation)]
 mod tests {

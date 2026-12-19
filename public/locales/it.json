@@ -2002,5 +2002,6 @@
   "{error}. Analysis rollback also failed: {restore}": "{error}. Anche il ripristino dell’analisi non è riuscito: {restore}",
   "{path} is not an absolute file path": "{path} non è un percorso di file assoluto.",
   "LINK MONITOR": "LINK MONITOR",
-  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers"
+  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers",
+  "Relay CDJ-3000 Touch Cue to mixers without it (experimental)": "Relay CDJ-3000 Touch Cue to mixers without it (experimental)"
 }

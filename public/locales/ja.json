@@ -2009,5 +2009,6 @@
   "{error}. Analysis rollback also failed: {restore}": "{error}。解析データの復元にも失敗しました：{restore}",
   "{path} is not an absolute file path": "{path} はファイルの絶対パスではありません。",
   "LINK MONITOR": "LINK MONITOR",
-  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers"
+  "Use \"LINK MONITOR\" of Pioneer DJ Mixers": "Use \"LINK MONITOR\" of Pioneer DJ Mixers",
+  "Relay CDJ-3000 Touch Cue to mixers without it (experimental)": "Relay CDJ-3000 Touch Cue to mixers without it (experimental)"
 }

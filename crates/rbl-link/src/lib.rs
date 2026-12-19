@@ -36,7 +36,7 @@ use rbl_dbserver::session::CatalogHandler;
 use rbl_index::Library;
 
 pub use beacon::{LinkState, Player};
-pub use cue::{CueService, CueSource, CueState, LinkCue};
+pub use cue::{CueService, CueSource, CueState, LinkCue, TouchPlayers};
 pub use catalog::{IndexCatalog, KeyNotation, KeyOrder, Played, Source};
 pub use rbl_dbserver::catalog::{ArtistRole, Edit, HotCueColour, PlayerCue, RootCategory, Sort, TrackColumn};
 pub use rbl_prolink::DeviceType;
@@ -334,6 +334,7 @@ impl LinkExport {
             rbl_prolink::REKORDBOX_NAME.to_owned(),
             self.beacon.number_cell(),
             self.beacon.known_devices(),
+            self.beacon.touch_players(),
         )?;
         let bound = service.port();
         self.cue = Some((service, cue));
