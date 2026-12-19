@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://rbxport.com">
-    <img src="docs/assets/brand/combined/rbxport-logo-color-white.png" alt="rbxport" width="360">
+    <img src="docs/assets/brand/app-icons/rbxport-app-icon-color-dark.png" alt="rbxport" width="160">
   </a>
 </p>
 
