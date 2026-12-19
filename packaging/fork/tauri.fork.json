@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "macOS": { "signingIdentity": "-" }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/andyweiss7/rbxport/releases/download/updater-disabled/latest.json"]
+    }
+  }
+}

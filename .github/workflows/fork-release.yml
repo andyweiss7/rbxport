@@ -1,0 +1,88 @@
+# Installers for this fork, published as a GitHub pre-release.
+#
+# The project's own releases run on Hatchet with signing keys this fork does
+# not have (docs/development/releases.md). This builds unsigned installers
+# instead, with packaging/fork/tauri.fork.json on top of the app's config:
+# no updater artifacts, an ad-hoc macOS signature, and an update feed that
+# does not exist, so an official release never replaces this build.
+#
+# Run it by pushing a tag such as v1.13.0-linkcue.1, or from the Actions tab.
+name: Fork release
+
+on:
+  push:
+    tags: ["v*-linkcue*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        required: true
+        default: v1.13.0-linkcue.1
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: --target universal-apple-darwin --bundles dmg
+          - platform: windows-latest
+            args: --bundles nsis
+          - platform: ubuntu-22.04
+            args: --bundles deb,appimage
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libgtk-3-dev libasound2-dev
+
+      # The vendored OpenSSL under SQLCipher assembles with NASM on Windows.
+      - name: NASM
+        if: runner.os == 'Windows'
+        uses: ilammy/setup-nasm@v1
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.event.inputs.tag || github.ref_name }}
+          releaseName: rbxport ${{ github.event.inputs.tag || github.ref_name }} (LINK CUE, unofficial)
+          releaseBody: |
+            Unofficial build of rbxport with LINK CUE (View > LINK CUE (mixer headphones)):
+            the decks and the preview heard in a DJM's headphone cue, as rekordbox's Link Monitor.
+            See docs/user/link-cue.md.
+
+            These installers are not signed. macOS: right-click the app and choose Open the first time.
+            Windows: SmartScreen > More info > Run anyway.
+            This build does not update itself; it is not an official rbxport release.
+          prerelease: true
+          releaseDraft: false
+          args: ${{ matrix.args }} --config packaging/fork/tauri.fork.json
