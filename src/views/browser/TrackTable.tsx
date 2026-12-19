@@ -1816,13 +1816,18 @@ export const TrackTable = memo(function TrackTable({
   // on its way to a CDJ in the LINK strip below crosses the list's bottom
   // edge, and neither our drag autoscroll (there is none any more) nor WebKit's own
   // under a native drag may move the playlist behind it.
+  // Only while the drag is on: a native one that has ended (its drop may
+  // still be on its way) leaves the list to the hand, so a click that
+  // wobbled into a drag does not hold the list still for the grace after it.
   const lockedTop = useRef<number | null>(null);
+  const nativeDrag = useRef(false);
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
     const hold = () => {
       const top = lockedTop.current;
-      if (top !== null && carrying.current !== null && Math.abs(scroller.scrollTop - top) >= 1) {
+      const held = carrying.current !== null && (nativeDrag.current || !nativeTrackDragging());
+      if (top !== null && held && Math.abs(scroller.scrollTop - top) >= 1) {
         scroller.scrollTop = top;
       }
     };
@@ -1830,7 +1835,6 @@ export const TrackTable = memo(function TrackTable({
     return () => scroller.removeEventListener("scroll", hold);
   }, []);
 
-  const nativeDrag = useRef(false);
   const dragGeneration = useRef(0);
   // The generation whose native drag AppKit has finished and which is waiting
   // out its grace for the DOM drop; `dragend` on the source row must not end it.

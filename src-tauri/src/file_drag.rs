@@ -26,6 +26,7 @@ pub async fn drag_tracks(
                 }
                 tracing::debug!(files = paths.len(), "starting native file drag");
                 let completed = send.clone();
+                let released = handle.clone();
                 let result = crate::error::run_command(
                     "drag_tracks",
                     std::panic::AssertUnwindSafe(|| {
@@ -35,6 +36,7 @@ pub async fn drag_tracks(
                             drag::Image::Raw(include_bytes!("../icons/32x32.png").to_vec()),
                             move |result, _| {
                                 tracing::debug!(?result, "native file drag finished");
+                                release_mouse(&released);
                                 let _ = completed.try_send(Ok(()));
                             },
                             drag::Options {
@@ -59,6 +61,37 @@ pub async fn drag_tracks(
     {
         let _ = (window, state, ids);
         Err("Dragging files out is currently supported on macOS.".into())
+    }
+}
+
+/// Tells the web view the button was let go. AppKit's drag session takes
+/// the mouse-up that ends it, so WebKit never sees it and goes on as if the
+/// button were held: the next click on a track was lost, and moving the
+/// mouse scrolled the list as a drag would. A short wobble in a click is
+/// enough to start such a session. Runs on the main thread, from the
+/// session's end.
+#[cfg(target_os = "macos")]
+fn release_mouse(window: &tauri::WebviewWindow) {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
+    let Ok(pointer) = window.ns_window() else {
+        return;
+    };
+    // SAFETY: Tauri's own NSWindow for `window`, alive while `window` is,
+    // used on the main thread that AppKit ends drag sessions on.
+    let ns_window: &NSWindow = unsafe { &*pointer.cast::<NSWindow>() };
+    let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        NSEventType::LeftMouseUp,
+        ns_window.mouseLocationOutsideOfEventStream(),
+        NSEventModifierFlags::empty(),
+        objc2_foundation::NSProcessInfo::processInfo().systemUptime(),
+        ns_window.windowNumber(),
+        None,
+        0,
+        1,
+        0.0,
+    );
+    if let Some(event) = event {
+        ns_window.sendEvent(&event);
     }
 }
 
