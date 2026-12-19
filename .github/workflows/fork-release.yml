@@ -25,20 +25,36 @@ permissions:
   contents: write
 
 env:
-  RELEASE_TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || 'v1.13.0-linkcue.1' }}
+  # Each branch build gets a release of its own: linkcue.1, linkcue.2...
+  RELEASE_TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || format('v1.13.0-linkcue.{0}', github.run_number) }}
 
 jobs:
+  # Which installers to build: all three, or macOS alone when the commit's
+  # message contains [mac-only].
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.pick.outputs.include }}
+    steps:
+      - id: pick
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          mac='{"platform":"macos-latest","args":"--target universal-apple-darwin --bundles dmg"}'
+          win='{"platform":"windows-latest","args":"--bundles nsis"}'
+          linux='{"platform":"ubuntu-22.04","args":"--bundles deb,appimage"}'
+          if [[ "$MESSAGE" == *"[mac-only]"* ]]; then
+            echo "include=[$mac]" >> "$GITHUB_OUTPUT"
+          else
+            echo "include=[$mac,$win,$linux]" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: macos-latest
-            args: --target universal-apple-darwin --bundles dmg
-          - platform: windows-latest
-            args: --bundles nsis
-          - platform: ubuntu-22.04
-            args: --bundles deb,appimage
+        include: ${{ fromJSON(needs.plan.outputs.include) }}
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
