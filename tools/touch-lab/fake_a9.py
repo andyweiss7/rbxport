@@ -3,7 +3,8 @@
 send it as Touch Cue / Touch Preview audio. A lab for the LINK CUE touch relay:
 try a variant in seconds, without rebuilding rbxport.
 
-Quit rbxport first (it uses the same ports). Python 3 only, no packages.
+Quit rbxport first (it uses the same ports). Python 3 only, no packages;
+runs on macOS, Windows and Linux (on Windows, allow it through the firewall).
 
     python3 fake_a9.py --ip 192.168.1.27            # DJM-A9 as number 34
     python3 fake_a9.py --ip 192.168.1.27 --number 33
@@ -76,14 +77,26 @@ def keep_alive(dev, mac, ip, peers, args):
 
 
 def mac_of(ip):
-    """The MAC of the interface holding `ip`, from ifconfig (macOS and Linux)."""
-    out = subprocess.run(["ifconfig"], capture_output=True, text=True).stdout
-    for block in re.split(r"\n(?=\S)", out):
-        if re.search(r"inet (addr:)?%s\b" % re.escape(ip), block):
-            m = re.search(r"(?:ether|HWaddr)\s+([0-9a-fA-F:]{17})", block)
+    """The MAC of the interface holding `ip`: ipconfig /all on Windows, ifconfig elsewhere."""
+    if os.name == "nt":
+        out = subprocess.run(["ipconfig", "/all"], capture_output=True).stdout.decode("latin-1")
+        mac = None
+        for line in out.splitlines():
+            if line and not line[0].isspace():
+                mac = None  # a new adapter
+            m = re.search(r"([0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5})", line)
             if m:
-                return bytes(int(x, 16) for x in m.group(1).split(":"))
-    sys.exit("no interface has the address %s: check --ip (ifconfig shows it)" % ip)
+                mac = m.group(1)
+            if re.search(r"\b%s\b" % re.escape(ip), line) and mac:
+                return bytes(int(x, 16) for x in mac.split("-"))
+    else:
+        out = subprocess.run(["ifconfig"], capture_output=True).stdout.decode("latin-1")
+        for block in re.split(r"\n(?=\S)", out):
+            if re.search(r"inet (addr:)?%s\b" % re.escape(ip), block):
+                m = re.search(r"(?:ether|HWaddr)\s+([0-9a-fA-F:]{17})", block)
+                if m:
+                    return bytes(int(x, 16) for x in m.group(1).split(":"))
+    sys.exit("no interface has the address %s: check --ip (ipconfig or ifconfig shows it)" % ip)
 
 
 def bind(ip, port, any_addr=True):
