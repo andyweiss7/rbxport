@@ -198,6 +198,28 @@ fn adding_a_cue_moves_the_content_version() {
 }
 
 #[test]
+fn history_edits_move_the_content_version() {
+    // The snapshot carries the histories, so Delete History, Remove from
+    // History and a play recorded have to change the number it is keyed
+    // to, or the next start shows the histories as they were.
+    let mut f = open();
+    let version = |f: &Fixture| {
+        let db = Db::open(f.writer.library().location().clone(), OpenMode::ReadOnly).unwrap();
+        rbl_index::content_version(&db).unwrap()
+    };
+    let mut before = version(&f);
+    f.writer.record_play(&track_id(1)).unwrap();
+    assert_ne!(before, version(&f), "a play");
+    before = version(&f);
+    let session = rbl_db::fixture::history_id(0);
+    f.writer.remove_from_history(&session, &[track_id(0)]).unwrap();
+    assert_ne!(before, version(&f), "Remove from History");
+    before = version(&f);
+    f.writer.delete_history_with_undo("2026").unwrap();
+    assert_ne!(before, version(&f), "Delete History");
+}
+
+#[test]
 fn a_track_s_hot_letters_read_in_letter_order_whatever_order_they_sit_in() {
     use rbl_index::testing::{library_from, TestTrack};
     let lib = library_from(&[

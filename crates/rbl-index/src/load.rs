@@ -150,7 +150,10 @@ fn load_lookup(
 pub fn content_version(db: &Db) -> rusqlite::Result<u64> {
     let conn = db.connection();
     let mut mixed: u64 = 0;
-    for table in ["djmdContent", "djmdPlaylist", "djmdSongPlaylist"] {
+    // The histories too: the snapshot carries them, and a session deleted,
+    // a play removed or a play a player added left the snapshot standing,
+    // so the next start showed the histories as they were before.
+    for table in ["djmdContent", "djmdPlaylist", "djmdSongPlaylist", "djmdHistory", "djmdSongHistory"] {
         let (usn, rows): (i64, i64) = conn.query_row(
             &format!(
                 "SELECT COALESCE(MAX(rb_local_usn), 0), COUNT(*) FROM {table}
