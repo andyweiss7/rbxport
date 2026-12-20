@@ -137,6 +137,7 @@
   "AIFF File": "Soubor AIFF",
   "Delete History": "Smazat historii",
   "Delete {name} from the history? The tracks stay in the Collection.": "Smazat {name} z historie? Skladby zůstanou v kolekci.",
+  "Tracks can't be edited while LINK is on.": "Skladby nelze upravovat, když je zapnutý LINK.",
   "Add Artwork": "Přidat obrázek",
   "Add Tracks…": "Přidat skladby…",
   "Add Folder…": "Přidat složku…",

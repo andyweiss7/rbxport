@@ -145,6 +145,7 @@
   "AIFF File": "Fichier AIFF",
   "Delete History": "Supprimer l'historique",
   "Delete {name} from the history? The tracks stay in the Collection.": "Supprimer {name} de l'historique ? Les morceaux restent dans la Collection.",
+  "Tracks can't be edited while LINK is on.": "Les morceaux ne peuvent pas être modifiés quand LINK est activé.",
   "Add Artwork": "Ajouter une illustration",
   "Add Tracks…": "Ajouter des morceaux…",
   "Add Folder…": "Ajouter un dossier…",

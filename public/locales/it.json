@@ -143,6 +143,7 @@
   "AIFF File": "File AIFF",
   "Delete History": "Elimina cronologia",
   "Delete {name} from the history? The tracks stay in the Collection.": "Eliminare {name} dalla cronologia? I brani restano nella Collezione.",
+  "Tracks can't be edited while LINK is on.": "I brani non possono essere modificati mentre LINK è attivo.",
   "Add Artwork": "Aggiungi illustrazione",
   "Add Tracks…": "Aggiungi brani…",
   "Add Folder…": "Aggiungi cartella…",

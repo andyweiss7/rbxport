@@ -944,6 +944,15 @@ function AppBody() {
   // Read once and then by event, so the strip follows Preferences' switch
   // without owning it.
   const [link, setLink] = useState<LinkStatus | null>(null);
+  // While LINK is on (a set is being played), a track's fields, rating,
+  // colour, comment and My Tags are not edited from the list or the panels:
+  // a stray click must not rename a track the players are reading.
+  const linkOn = link?.on === true;
+  const trackEditLock = readOnly || linkOn;
+  const explainTrackLock = useMemo(
+    () => readOnly ? explainEditLock : linkOn ? () => refuse(t("Tracks can't be edited while LINK is on.")) : undefined,
+    [readOnly, linkOn, explainEditLock, refuse, t],
+  );
   const [linkPeers, setLinkPeers] = useState<LinkPeerSeen[]>([]);
   const [linkBusy, setLinkBusy] = useState(false);
   useEffect(() => {
@@ -3622,7 +3631,7 @@ function AppBody() {
     onAnalysisLock: analysisLock, onAddToPlaylist: addToPlaylist, onAddToTagList: addToTagList,
     onRemoveFromTagList: removeFromTagList, onReloadTag: reloadTag, onExportTrack: exportTrackTo,
     playlists: menuPlaylists, devices: menuDevices, onEditField: editTrackField,
-    onEditBlocked: readOnly ? explainEditLock : undefined, onFocusedRow: openInDeckA,
+    onEditBlocked: explainTrackLock, onFocusedRow: openInDeckA,
     onSelectedRow: setSelectedRow, onSelectedTracks: reportSubSelection, pendingEdits, readOnly,
     dragging: draggedTracks !== null,
     onDropTracks: addDraggedTo, onRemoveTracksFromPlaylist: removeTracksFromPlaylist,
@@ -3632,7 +3641,7 @@ function AppBody() {
     loadedTracks, receiveTrackDrag, layout, loadTrack, openInDeckA, showInformation, revealTrack, rateTrack, commentTrack, editTrackColor, renameColors, resetPlayCount,
     convertMemoryCues, removeFromCollection, importToCollection, autoRelocate, relocate, analysisLock, addToPlaylist,
     addToTagList, removeFromTagList, reloadTag, exportTrackTo, menuPlaylists, menuDevices,
-    editTrackField, readOnly, explainEditLock, pendingEdits, draggedTracks, addDraggedTo,
+    editTrackField, readOnly, explainTrackLock, pendingEdits, draggedTracks, addDraggedTo,
     removeTracksFromPlaylist, removeTracksFromHistory, reorderPlaylist, importDroppedFilesTo,
     analyseTracks, refuse, reportSubSelection,
   ]);
@@ -3938,7 +3947,7 @@ function AppBody() {
           // An intelligent playlist's order is its rule's, not a track number.
           onRenumber={selectedNode?.kind === "playlist" ? reorderPlaylistTracks : undefined}
           onEditField={editTrackField}
-          onEditBlocked={readOnly ? explainEditLock : undefined}
+          onEditBlocked={explainTrackLock}
           libraryGeneration={libraryGeneration}
           pendingEdits={pendingEdits}
           pendingRows={jobList
@@ -4007,7 +4016,7 @@ function AppBody() {
             track={infoSelection.length > 1 ? null : selectedRow ?? playerTrack}
             selection={infoSelection}
             selectionOwner={infoColorOwner}
-            readOnly={readOnly}
+            readOnly={trackEditLock}
             libraryGeneration={libraryGeneration}
             onRate={rateTracks}
             onComment={commentTracks}
@@ -4023,7 +4032,7 @@ function AppBody() {
           <MyTagPanel
             className={spanRows ? styles.belowSpan : undefined}
             selection={infoSelection}
-            readOnly={readOnly}
+            readOnly={trackEditLock}
             libraryReady={sessionReady}
             libraryGeneration={libraryGeneration}
             onEdit={runEdit}

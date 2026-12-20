@@ -134,6 +134,7 @@
   "AIFF File": "AIFF-filer",
   "Delete History": "Slet historik",
   "Delete {name} from the history? The tracks stay in the Collection.": "Slet {name} fra historikken? Numrene bliver i samlingen.",
+  "Tracks can't be edited while LINK is on.": "Numre kan ikke redigeres, mens LINK er slået til.",
   "Add Artwork": "Tilføj illustration",
   "Add Tracks…": "Tilføj numre…",
   "Add Folder…": "Tilføj mappe…",

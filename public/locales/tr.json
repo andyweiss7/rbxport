@@ -140,6 +140,7 @@
   "AIFF File": "AIFF Dosyası",
   "Delete History": "Geçmişi sil",
   "Delete {name} from the history? The tracks stay in the Collection.": "{name} geçmişten silinsin mi? Parçalar Koleksiyonda kalır.",
+  "Tracks can't be edited while LINK is on.": "LINK açıkken parçalar düzenlenemez.",
   "Add Artwork": "Sanat Ekle",
   "Add Tracks…": "Parça ekle…",
   "Add Folder…": "Klasör ekle…",

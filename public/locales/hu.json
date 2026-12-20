@@ -143,6 +143,7 @@
   "AIFF File": "AIFF fájl",
   "Delete History": "Előzmények törlése",
   "Delete {name} from the history? The tracks stay in the Collection.": "Törli a(z) {name} elemet az előzményekből? A számok a gyűjteményben maradnak.",
+  "Tracks can't be edited while LINK is on.": "A számok nem szerkeszthetők, amíg a LINK be van kapcsolva.",
   "Add Artwork": "Grafika hozzáadása",
   "Add Tracks…": "Számok hozzáadása…",
   "Add Folder…": "Mappa hozzáadása…",

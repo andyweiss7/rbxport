@@ -146,6 +146,7 @@
   "kbps": "kбит/с",
   "Delete History": "Удалить историю",
   "Delete {name} from the history? The tracks stay in the Collection.": "Удалить {name} из истории? Треки останутся в коллекции.",
+  "Tracks can't be edited while LINK is on.": "Треки нельзя редактировать, пока включён LINK.",
   "Add Artwork": "Добавить картинку",
   "Add Tracks…": "Добавить треки…",
   "Add Folder…": "Добавить папку…",
