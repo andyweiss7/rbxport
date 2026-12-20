@@ -111,6 +111,12 @@
   background: var(--c-link-strip);
   border: 1px solid var(--c-black);
 }
+/* A deck that is playing is framed in red, the on-air colour, inset so
+   the strip does not shift when it starts or stops. */
+.deck[data-playing] {
+  outline: 2px solid var(--c-playhead-armed);
+  outline-offset: -2px;
+}
 /* While a track is dragged every deck takes it, but only the one under the
    pointer is marked: a bright line, a glow and a tint. */
 .deck[data-drop-target] { cursor: copy; }

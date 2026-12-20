@@ -86,9 +86,10 @@ describe("the Explorer's views", () => {
 
 describe("the Key column's sort order", () => {
   const node = { id: "all", name: "All Tracks", kind: "allTracks" as const, depth: 0 };
-  it("sorts alphabetically independently of display format", () => {
+  it("sorts classic names alphabetically, and Camelot codes round the wheel", () => {
     expect(specForNode(node, "", { column: "key", descending: false }, "classic", "alphabetical").sort).toBe("key");
-    expect(specForNode(node, "", { column: "key", descending: false }, "alphanumeric", "alphabetical").sort).toBe("key");
+    // 1A, 1B, 2A, … 12B rather than 12A before 1A.
+    expect(specForNode(node, "", { column: "key", descending: false }, "alphanumeric", "alphabetical").sort).toBe("keyCamelot");
   });
   it("sorts musically independently of display format", () => {
     expect(specForNode(node, "", { column: "key", descending: true }, "classic", "musical").sort).toBe("keyCamelot");

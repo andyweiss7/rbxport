@@ -75,7 +75,10 @@ export function specForNode(
                 : node?.kind === "tagList"
                   ? { kind: "tagList" }
                   : { kind: "collection" }),
-    sort: order.column === "key" && keySort === "musical" ? "keyCamelot" : order.column,
+    // Shown as Camelot codes, the keys sort round the wheel (1A, 1B, 2A, …,
+    // 12B) whichever way they are stored: sorting the stored text put 12A
+    // before 1A and a key stored as "Am" after every stored "8A".
+    sort: order.column === "key" && (keySort === "musical" || keyDisplay === "alphanumeric") ? "keyCamelot" : order.column,
     descending: order.descending,
     query,
   };

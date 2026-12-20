@@ -231,7 +231,9 @@ export function ViewPane({ tab, onResetColumns, onResetLayout }: ViewPaneProps) 
         <Radios
           label="Sort keys"
           nested
-          value={view.keySort}
+          // Camelot codes always sort round the wheel.
+          dim={view.keyDisplay === "alphanumeric"}
+          value={view.keyDisplay === "alphanumeric" ? "musical" : view.keySort}
           choices={[
             { value: "alphabetical", label: "Alphabetically — A, Ab, B, …" },
             { value: "musical", label: "Musically — Abm, B, Ebm, F#, Bbm, …" },
