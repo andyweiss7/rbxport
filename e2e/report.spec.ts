@@ -1,4 +1,19 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+/** Report bug lives in Preferences: this build has no status-bar button. */
+async function openReportFromPreferences(page: Page) {
+  await page.getByRole("banner").getByRole("button", { name: "Settings" }).click();
+  const preferences = page.getByRole("dialog", { name: "Preferences", exact: true });
+  await preferences.getByRole("navigation", { name: "Preference panes" }).getByRole("button", { name: "Report bug" }).click();
+}
+
+test("the status bar carries no Support or Report bug button", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("browser-title")).toContainText("Tracks)");
+  const bar = page.getByRole("contentinfo");
+  await expect(bar.getByRole("button", { name: "Report bug" })).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: "Support rbxport" })).toHaveCount(0);
+});
 
 test("bug reports include diagnostics by default and open the attachment externally", async ({ page }) => {
   // The report Worker's Turnstile page, standing in: it answers the origin it
@@ -12,7 +27,7 @@ test("bug reports include diagnostics by default and open the attachment externa
     });
   });
   await page.goto("/");
-  await page.getByRole("contentinfo").getByRole("button", { name: "Report bug", exact: true }).click();
+  await openReportFromPreferences(page);
   const report = page.getByRole("dialog", { name: "Report bug", exact: true });
   await expect(report.locator('iframe[title="Human verification"]')).toHaveCount(1);
   await expect.poll(() => framedFor).toBe(new URL(page.url()).origin);
@@ -83,7 +98,7 @@ test("an email-only archive failure stays visible and retries the same submissio
   });
 
   await page.goto("/");
-  await page.getByRole("contentinfo").getByRole("button", { name: "Report bug", exact: true }).click();
+  await openReportFromPreferences(page);
   const report = page.getByRole("dialog", { name: "Report bug", exact: true });
   const send = report.getByRole("button", { name: "Send report" });
   await report.getByLabel("Your email (optional)").fill(email);
@@ -139,7 +154,7 @@ test("a sent report shows the reporter where to follow it", async ({ page }) => 
     });
   });
   await page.goto("/");
-  await page.getByRole("contentinfo").getByRole("button", { name: "Report bug", exact: true }).click();
+  await openReportFromPreferences(page);
   const report = page.getByRole("dialog", { name: "Report bug", exact: true });
   await report.getByRole("checkbox").uncheck();
   await report.getByLabel("What happened?").fill("Playback stopped after loading a track.");
@@ -183,7 +198,7 @@ test.describe("the reporter's email", () => {
       });
     });
     await page.goto("/");
-    await page.getByRole("contentinfo").getByRole("button", { name: "Report bug", exact: true }).click();
+    await openReportFromPreferences(page);
     const report = page.getByRole("dialog", { name: "Report bug", exact: true });
     return { report, sent };
   }
@@ -265,7 +280,7 @@ test("an oversized log is cut to its newest part, and the preview shows what is 
       return Promise.resolve();
     };
   });
-  await page.getByRole("contentinfo").getByRole("button", { name: "Report bug", exact: true }).click();
+  await openReportFromPreferences(page);
   const report = page.getByRole("dialog", { name: "Report bug", exact: true });
   await report.getByLabel("What happened?").fill("Analysis stopped at 40% on one track.");
   await report.getByRole("button", { name: "Show log" }).click();

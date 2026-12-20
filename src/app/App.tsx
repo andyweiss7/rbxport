@@ -152,8 +152,6 @@ const prepareMissingFiles = () => import("@/views/library/MissingFileManager").t
 const MissingFileManager = lazy(prepareMissingFiles);
 const DuplicatedFileManager = lazy(() => import("@/views/library/DuplicatedFileManager").then(m => ({ default: m.DuplicatedFileManager })));
 
-const SHOW_MAIN_SUPPORT = true;
-
 /**
  * How many tracks one backend call handles in a long operation. Each call is
  * one database write, so a slice is the unit the status bar's progress moves
@@ -556,9 +554,6 @@ function AppBody() {
   const openLogWindow = useCallback(() => {
     void getBackend().then(backend => backend.openLogWindow()).then(opened => { if (!opened) setLogOpen(true); })
       .catch(() => setLogOpen(true));
-  }, []);
-  const openSupport = useCallback(() => {
-    void getBackend().then(backend => backend.openUrl("https://www.paypal.com/donate/?hosted_button_id=H6GGU8PHP8CJE")).catch(() => {});
   }, []);
   const { view: viewPrefs, advanced: advancedPrefs, analysis: analysisPrefs } = prefs.preferences;
   // Every write path reads this one flag: rekordbox holding the database,
@@ -4182,8 +4177,6 @@ function AppBody() {
         exports={(exportRunning ? exportBatch : []).map(job => ({
           ...job, name: devices.find(device => device.path === job.path)?.name ?? job.path.split(/[\\/]/).filter(Boolean).at(-1) ?? job.path,
         }))}
-        onReportBug={openReport}
-        onSupport={SHOW_MAIN_SUPPORT ? openSupport : undefined}
         onOpenLog={openLog}
         onShowLog={openLogWindow}
         updateNotice={updateNotice ? (

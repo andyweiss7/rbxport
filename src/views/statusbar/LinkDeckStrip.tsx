@@ -94,7 +94,9 @@ export function LinkDeckStrip({
 
   const linked = link?.players ?? [];
   const players = linked.filter((p) => p.kind === "player");
-  const mixers = linked.filter((p) => p.kind !== "player");
+  // Players and mixers only: a computer or a script on the link (rekordbox
+  // on a laptop, a helper of one's own) is not a deck or a mixer.
+  const mixers = linked.filter((p) => p.kind === "mixer");
   // rekordbox seats the mixer between the decks rather than after them.
   const half = Math.ceil(players.length / 2);
   const droppable = dragging && !!onDropToPlayer;

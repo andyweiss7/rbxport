@@ -13,7 +13,12 @@ export async function isolateReportRequests(page: Page): Promise<string[]> {
 }
 
 export async function openReport(page: Page): Promise<Locator> {
-  await page.getByRole("contentinfo").getByRole("button", { name: "Report bug", exact: true }).click();
+  // Report bug lives in Preferences: this build has no status-bar button.
+  const preferences = page.getByRole("dialog", { name: "Preferences", exact: true });
+  // Closing a report leaves Preferences open behind it.
+  if (!(await preferences.isVisible())) await page.getByRole("banner").getByRole("button", { name: "Settings" }).click();
+  await preferences
+    .getByRole("navigation", { name: "Preference panes" }).getByRole("button", { name: "Report bug" }).click();
   const report = page.getByRole("dialog", { name: "Report bug", exact: true });
   await expect(report).toBeVisible();
   return report;

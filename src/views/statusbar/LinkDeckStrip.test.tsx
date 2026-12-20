@@ -296,7 +296,23 @@ describe("LinkDeckStrip", () => {
       onDropToPlayer: () => {},
     });
     expect(host.querySelector("[data-drop-target]")).toBeNull();
-    expect(host.querySelector('[aria-label="Mixer 9"]')).not.toBeNull();
+    // Neither a deck nor a mixer: it is not drawn at all.
+    expect(host.querySelector('[aria-label="Mixer 9"]')).toBeNull();
+  });
+
+  it("leaves out a computer or a script on the link, keeping the mixer", () => {
+    render({
+      peers: [peer()],
+      link: on([
+        cdj({ number: 2 }),
+        cdj({ number: 17, name: "ANDY", kind: "rekordbox", address: "192.168.1.27" }),
+        cdj({ number: 33, name: "DJM-2000nexus", kind: "mixer", address: "192.168.1.26" }),
+      ]),
+      onToggle: () => {},
+    });
+    expect(host.textContent).not.toContain("ANDY");
+    expect(host.querySelector('[aria-label="Mixer 33"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Player 2"]')).not.toBeNull();
   });
 
   it("does not make decks drop targets when nothing is being dragged", () => {

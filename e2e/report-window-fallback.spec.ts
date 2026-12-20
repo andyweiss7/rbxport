@@ -9,7 +9,7 @@ async function reportButton(page: Page, origin: "status" | "preferences") {
   return preferences.getByRole("navigation", { name: "Preference panes" }).getByRole("button", { name: "Report bug" });
 }
 
-for (const origin of ["status", "preferences"] as const) {
+for (const origin of ["preferences"] as const) {
   test(`a rejected native report launch falls back to a usable form from ${origin}`, async ({ page }) => {
     const requests = await isolateReportRequests(page);
     const errors: string[] = [];
@@ -92,7 +92,7 @@ test("a closed Preferences window does not reopen for a late rejected report lau
   expect(requests).toEqual(["GET /verify"]);
 });
 
-for (const origin of ["status", "preferences"] as const) {
+for (const origin of ["preferences"] as const) {
   for (const staleOutcome of ["reject", "inline"] as const) {
     for (const latestOutcome of ["inline", "native"] as const) {
       test(`a stale ${staleOutcome} cannot replace the latest ${latestOutcome} report request from ${origin}`, async ({ page }) => {
