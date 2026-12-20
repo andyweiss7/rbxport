@@ -136,6 +136,8 @@
   "WAV File": "Wav-Datei ",
   "AIFF File": "Aiff-Datei ",
   "kbps": "kBit/s",
+  "Delete History": "Verlauf löschen",
+  "Delete {name} from the history? The tracks stay in the Collection.": "{name} aus dem Verlauf löschen? Die Titel bleiben in der Collection.",
   "Add Artwork": "Bild hinzufügen",
   "Add Tracks…": "Titel hinzufügen…",
   "Add Folder…": "Ordner hinzufügen…",

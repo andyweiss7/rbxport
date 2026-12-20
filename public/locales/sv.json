@@ -131,6 +131,8 @@
   "WAV File": "WAV-fil",
   "AIFF File": "AIFF-fil",
   "kbps": "kbit/s",
+  "Delete History": "Ta bort historik",
+  "Delete {name} from the history? The tracks stay in the Collection.": "Ta bort {name} från historiken? Spåren finns kvar i samlingen.",
   "Add Artwork": "Lägg till konstverk",
   "Add Tracks…": "Lägg till spår…",
   "Add Folder…": "Lägg till mapp…",

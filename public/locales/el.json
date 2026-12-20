@@ -141,6 +141,8 @@
   "FLAC File": "Αρχείο FLAC",
   "WAV File": "Αρχείο WAV",
   "AIFF File": "Αρχείο AIFF",
+  "Delete History": "Διαγραφή ιστορικού",
+  "Delete {name} from the history? The tracks stay in the Collection.": "Διαγραφή του {name} από το ιστορικό; Τα κομμάτια παραμένουν στη Συλλογή.",
   "Add Artwork": "Προσθήκη γραφικών",
   "Add Tracks…": "Προσθήκη κομματιών…",
   "Add Folder…": "Προσθήκη φακέλου…",

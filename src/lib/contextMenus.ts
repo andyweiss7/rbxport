@@ -262,11 +262,14 @@ const ADD_ROWS: readonly MenuRow<TreeAction>[] = [
 ];
 
 export function treeMenu(
-  kind: "playlist" | "smartPlaylist" | "folder" | "collection" | "directory",
+  kind: "playlist" | "smartPlaylist" | "folder" | "collection" | "directory" | "history",
   devices: readonly MenuTarget[] = [],
   hasChildren = true,
 ): readonly MenuRow<TreeAction>[] {
   if (kind === "directory") return [{ label: "Import as Playlist", action: "importFolderPlaylist" }];
+  // A session, or a year or month folder with every session under it. The
+  // plays leave; the tracks, and their DJ Play Count, stay.
+  if (kind === "history") return [{ label: "Delete History", action: "delete" }];
   // Sort Items, on a folder and on the Playlists heading, only while there
   // is something under it: rekordbox leaves the row out of an empty one's
   // menu rather than greying it [OBS static, rekordbox 7.2.19 arm64

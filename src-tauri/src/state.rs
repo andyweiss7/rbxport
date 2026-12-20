@@ -90,6 +90,8 @@ struct PlayedMarks {
 #[derive(Clone)]
 pub(crate) enum LibraryEdit {
     DeletePlaylist(rbl_db::write::PlaylistDeletion),
+    /// Delete History: a session, or a folder with every session under it.
+    DeleteHistory(rbl_db::write::HistoryDeletion),
     RenamePlaylist(rbl_db::write::PlaylistRename),
     MovePlaylist(rbl_db::write::PlaylistMove),
     /// A folder drop's Replace existing (#426): the replaced list and the
@@ -166,6 +168,7 @@ impl LibraryEdit {
     pub(crate) fn is_empty(&self) -> bool {
         match self {
             Self::DeletePlaylist(edit) => edit.is_empty(),
+            Self::DeleteHistory(edit) => edit.history_ids.is_empty(),
             Self::RemovePlaylistTracks(edit) => edit.is_empty(),
             Self::ReplacePlaylistContents(edits) => edits.is_empty(),
             Self::AddPlaylistTracks { addition, .. } => addition.is_empty(),

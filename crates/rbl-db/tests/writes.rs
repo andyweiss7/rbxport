@@ -4056,6 +4056,68 @@ fn undo_of_a_history_removal_refuses_a_session_changed_or_deleted_since() {
 }
 
 #[test]
+fn delete_history_takes_a_session_off_and_undo_brings_back_exactly_its_plays() {
+    let mut f = fixture();
+    let session = fixture::history_id(0);
+    // A play an earlier Remove from History took off stays off through Undo.
+    f.writer.remove_from_history(&session, &[track_id(2)]).unwrap();
+    let before = plays(&f, &session);
+    let counts = play_counts(&f);
+    let tracks = f.count("SELECT COUNT(*) FROM djmdContent WHERE rb_local_deleted = 0");
+
+    let (changed, deletion) = f.writer.delete_history_with_undo(&session).unwrap();
+    assert_eq!(deletion.history_ids, vec![session.clone()]);
+    assert_eq!(deletion.play_ids.len(), before.len());
+    assert_eq!(changed.rows, before.len() + 1);
+    assert_eq!(f.count(&format!("SELECT COUNT(*) FROM djmdHistory WHERE ID = '{session}' AND rb_local_deleted = 0")), 0);
+    assert!(plays(&f, &session).is_empty());
+    assert_eq!(play_counts(&f), counts, "Delete History leaves DJ Play Count");
+    assert_eq!(f.count("SELECT COUNT(*) FROM djmdContent WHERE rb_local_deleted = 0"), tracks, "the tracks stay");
+    assert_eq!(plays(&f, &fixture::history_id(1)).len(), 5, "the other session is untouched");
+    let highest: i64 = f.one("SELECT MAX(rb_local_usn) FROM djmdSongHistory", &[]);
+    assert!(counter(&f) >= highest);
+
+    f.writer.restore_history(&deletion).unwrap();
+    assert_eq!(plays(&f, &session), before);
+    assert_eq!(f.count(&format!("SELECT COUNT(*) FROM djmdHistory WHERE ID = '{session}' AND rb_local_deleted = 0")), 1);
+    f.writer.redo_history_deletion(&deletion).unwrap();
+    assert!(plays(&f, &session).is_empty());
+    // Twice is a conflict, not a silent no-op.
+    assert!(matches!(f.writer.redo_history_deletion(&deletion), Err(DbError::Conflict(_))));
+    assert!(matches!(f.writer.delete_history_with_undo("no-such-history"), Err(DbError::WriteRefused(_))));
+}
+
+#[test]
+fn delete_history_on_a_folder_takes_every_session_under_it() {
+    let mut f = fixture();
+    let first = f.writer.new_link_history().unwrap();
+    let second = f.writer.new_link_history().unwrap();
+    f.writer.add_to_history(&first, &track_id(1)).unwrap();
+    f.writer.add_to_history(&second, &track_id(3)).unwrap();
+    let month: String = f.one("SELECT ParentID FROM djmdHistory WHERE ID = ?1", &[&first]);
+    let year: String = f.one("SELECT ParentID FROM djmdHistory WHERE ID = ?1", &[&month]);
+    let live = |f: &Fixture| f.count("SELECT COUNT(*) FROM djmdHistory WHERE rb_local_deleted = 0");
+    let before = live(&f);
+
+    let (_, deletion) = f.writer.delete_history_with_undo(&year).unwrap();
+    assert!(deletion.history_ids.contains(&month) && deletion.history_ids.contains(&first) && deletion.history_ids.contains(&second));
+    assert_eq!(deletion.history_ids[0], year);
+    assert!(plays(&f, &first).is_empty() && plays(&f, &second).is_empty());
+    assert_eq!(live(&f), before - i64::try_from(deletion.history_ids.len()).unwrap());
+
+    f.writer.restore_history(&deletion).unwrap();
+    assert_eq!(live(&f), before);
+    assert_eq!(plays(&f, &first).len(), 1);
+    assert_eq!(plays(&f, &second).len(), 1);
+    // A play recorded today after the deletion makes a new folder, not a
+    // write into the deleted one.
+    f.writer.redo_history_deletion(&deletion).unwrap();
+    f.writer.record_play(&track_id(4)).unwrap();
+    let parent: String = f.one("SELECT ParentID FROM djmdHistory WHERE ID = (SELECT HistoryID FROM djmdSongHistory WHERE ContentID = ?1 AND rb_local_deleted = 0 ORDER BY created_at DESC LIMIT 1)", &[&track_id(4)]);
+    assert_ne!(parent, month);
+}
+
+#[test]
 fn reload_tag_reads_the_file_again_over_the_row() {
     use lofty::config::WriteOptions;
     use lofty::prelude::{ItemKey, TagExt};

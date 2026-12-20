@@ -145,6 +145,8 @@
   "FLAC File": "FLAC-bestand",
   "WAV File": "WAV-bestand",
   "AIFF File": "AIFF-bestand",
+  "Delete History": "Geschiedenis verwijderen",
+  "Delete {name} from the history? The tracks stay in the Collection.": "{name} uit de geschiedenis verwijderen? De nummers blijven in de Collectie.",
   "Add Artwork": "Illustratie toevoegen",
   "Add Tracks…": "Nummers toevoegen…",
   "Add Folder…": "Map toevoegen…",

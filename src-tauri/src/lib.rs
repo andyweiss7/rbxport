@@ -743,6 +743,7 @@ pub fn run() {
             commands::move_playlist,
             commands::sort_playlist_items,
             commands::delete_playlist,
+            commands::delete_history,
             commands::delete_playlist_children,
             commands::playlist_deletion_context,
             commands::undo_edit,

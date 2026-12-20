@@ -141,6 +141,8 @@
   "FLAC File": "FLAC fájl",
   "WAV File": "WAV fájl",
   "AIFF File": "AIFF fájl",
+  "Delete History": "Előzmények törlése",
+  "Delete {name} from the history? The tracks stay in the Collection.": "Törli a(z) {name} elemet az előzményekből? A számok a gyűjteményben maradnak.",
   "Add Artwork": "Grafika hozzáadása",
   "Add Tracks…": "Számok hozzáadása…",
   "Add Folder…": "Mappa hozzáadása…",

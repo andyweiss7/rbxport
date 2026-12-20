@@ -138,6 +138,8 @@
   "FLAC File": "FLAC Dosyası",
   "WAV File": "WAV Dosyası",
   "AIFF File": "AIFF Dosyası",
+  "Delete History": "Geçmişi sil",
+  "Delete {name} from the history? The tracks stay in the Collection.": "{name} geçmişten silinsin mi? Parçalar Koleksiyonda kalır.",
   "Add Artwork": "Sanat Ekle",
   "Add Tracks…": "Parça ekle…",
   "Add Folder…": "Klasör ekle…",

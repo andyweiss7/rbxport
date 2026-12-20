@@ -143,6 +143,8 @@
   "FLAC File": "Fichier FLAC",
   "WAV File": "Fichier WAV",
   "AIFF File": "Fichier AIFF",
+  "Delete History": "Supprimer l'historique",
+  "Delete {name} from the history? The tracks stay in the Collection.": "Supprimer {name} de l'historique ? Les morceaux restent dans la Collection.",
   "Add Artwork": "Ajouter une illustration",
   "Add Tracks…": "Ajouter des morceaux…",
   "Add Folder…": "Ajouter un dossier…",

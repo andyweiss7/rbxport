@@ -177,6 +177,14 @@ describe("treeMenu", () => {
     expect(treeMenu("playlist").filter((row) => row === SEPARATOR)).toHaveLength(7);
   });
 
+  it("offers Delete History on a history session or folder, greyed while the library is locked", () => {
+    const rows = treeMenu("history");
+    expect(rows).toEqual([{ label: "Delete History", action: "delete" }]);
+    const row = entriesOf(rows)[0]!;
+    expect(enabled(row, { inPlaylist: true, hasFile: true, readOnly: false })).toBe(true);
+    expect(enabled(row, { inPlaylist: true, hasFile: true, readOnly: true })).toBe(false);
+  });
+
   it("draws no cloud entry at all, rather than a greyed one", () => {
     const labels = entriesOf(treeMenu("playlist")).map((e) => e.label);
     expect(labels).not.toContain("Cloud Library Sync");

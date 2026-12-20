@@ -214,6 +214,14 @@ rekordbox words it.
   rest the numbers the removal left. Rows whose number does not move are
   not written. Every play of a track in the session leaves and comes back
   together.
+- **Delete History** (right-click a session, or a year or month folder, in
+  Histories; it asks first) is one entry (`HistoryDeletion`): the
+  `djmdHistory` rows of the session or folder and everything under it, and
+  the plays that were live in them, soft-deleted as rekordbox deletes a
+  playlist. Undo brings back exactly those rows, so plays an earlier
+  Remove from History took off stay off; a row changed since refuses the
+  whole step. The tracks stay in the collection and no `DJPlayCount`
+  changes.
 - No track's `DJPlayCount` changes: not on Remove from History, Undo or
   Redo. Tag List rows keep no update numbers, as rekordbox writes them;
   history rows take a new `rb_local_usn`, as the removal gives them.

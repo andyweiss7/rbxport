@@ -1310,6 +1310,20 @@ export function createMockBackend(options: MockOptions = {}): Backend {
         redo: () => { restoreTree(afterTree); restoreMembership(afterMembership); },
       });
     },
+    deleteHistory: async (id) => {
+      const beforeTree = treeSnapshot();
+      const beforeMembership = membershipSnapshot();
+      const at = tree.findIndex((n) => n.id === id && n.kind === "history");
+      if (at < 0) throw new Error(`no history ${id}`);
+      for (const node of tree.splice(at, subtreeLength(at))) membership.delete(node.id);
+      const afterTree = treeSnapshot();
+      const afterMembership = membershipSnapshot();
+      return recordEdit({
+        label: "Delete History",
+        undo: () => { restoreTree(beforeTree); restoreMembership(beforeMembership); },
+        redo: () => { restoreTree(afterTree); restoreMembership(afterMembership); },
+      });
+    },
     undoEdit: async () => {
       const edit = editUndo.at(-1);
       if (!edit) throw new Error("There is no library edit to undo.");

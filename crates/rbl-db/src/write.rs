@@ -498,6 +498,15 @@ pub struct PlaylistDeletion {
     heading_roots: Vec<String>,
 }
 
+/// The exact tombstones made by one Delete History: the sessions and
+/// folders, and the plays that were live in them, so Undo brings back these
+/// rows and not plays an earlier Remove from History took off.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HistoryDeletion {
+    pub history_ids: Vec<String>,
+    pub play_ids: Vec<String>,
+}
+
 /// What replacing a same-named list removed, so the caller can say so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ReplacedList {
@@ -5632,6 +5641,130 @@ impl Writer {
         let after = numbered_rows(&tx, &list)?;
         tx.commit()?;
         Ok((Changed { rows, usn }, ListRemoval::between(list, before, after)))
+    }
+
+    /// Delete History: a session, or a year or month folder with every
+    /// session under it, leaves the history tree. The rows are soft-deleted
+    /// as rekordbox deletes a playlist; the tracks stay in the collection
+    /// and their `DJPlayCount` is left as it is, as Remove from History
+    /// leaves it.
+    pub fn delete_history_with_undo(&mut self, id: &str) -> Result<(Changed, HistoryDeletion)> {
+        self.prepare()?;
+        let stamp = time::now();
+        let tx = self.library.connection_mut()
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let exists = tx.query_row(
+            "SELECT 1 FROM djmdHistory WHERE ID = ?1 AND rb_local_deleted = 0",
+            params![id],
+            |_| Ok(()),
+        ).optional()?.is_some();
+        if !exists {
+            return Err(DbError::WriteRefused(format!("no history {id}")));
+        }
+        // The whole subtree first: tombstoning while walking would hide the
+        // children from the walk.
+        let mut doomed = vec![id.to_owned()];
+        let mut frontier = vec![id.to_owned()];
+        while let Some(parent) = frontier.pop() {
+            let mut stmt = tx.prepare("SELECT ID FROM djmdHistory WHERE ParentID = ?1 AND rb_local_deleted = 0")?;
+            let children: Vec<String> = stmt
+                .query_map(params![parent], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            drop(stmt);
+            for child in children {
+                doomed.push(child.clone());
+                frontier.push(child);
+            }
+        }
+        let mut play_ids = Vec::new();
+        for node in &doomed {
+            let mut stmt = tx.prepare("SELECT ID FROM djmdSongHistory WHERE HistoryID = ?1 AND rb_local_deleted = 0")?;
+            play_ids.extend(stmt.query_map(params![node], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
+        }
+        let mut rows = 0;
+        let mut usn = 0;
+        for node in &doomed {
+            usn = next_usn(&tx)?;
+            rows += tx.execute(
+                "UPDATE djmdSongHistory SET rb_local_deleted = 1, rb_local_usn = ?1, updated_at = ?2
+                 WHERE HistoryID = ?3 AND rb_local_deleted = 0",
+                params![usn, stamp, node],
+            )?;
+            usn = next_usn(&tx)?;
+            rows += tx.execute(
+                "UPDATE djmdHistory SET rb_local_deleted = 1, rb_local_usn = ?1, updated_at = ?2
+                 WHERE ID = ?3 AND rb_local_deleted = 0",
+                params![usn, stamp, node],
+            )?;
+        }
+        set_counter(&tx, usn)?;
+        tx.commit()?;
+        Ok((Changed { rows, usn }, HistoryDeletion { history_ids: doomed, play_ids }))
+    }
+
+    /// Undo of Delete History: exactly the rows it made into tombstones.
+    pub fn restore_history(&mut self, deletion: &HistoryDeletion) -> Result<Changed> {
+        self.set_history_deletion(deletion, false)
+    }
+
+    /// Redo of Delete History.
+    pub fn redo_history_deletion(&mut self, deletion: &HistoryDeletion) -> Result<Changed> {
+        self.set_history_deletion(deletion, true)
+    }
+
+    fn set_history_deletion(&mut self, deletion: &HistoryDeletion, deleted: bool) -> Result<Changed> {
+        if deletion.history_ids.is_empty() {
+            return Err(DbError::WriteRefused("empty history deletion".to_owned()));
+        }
+        self.prepare()?;
+        let stamp = time::now();
+        let tx = self.library.connection_mut()
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let from = i64::from(!deleted);
+        let to = i64::from(deleted);
+        let mut rows = 0;
+        let mut usn = 0;
+        // Plays go before their session and come back after it.
+        let plays = |tx: &rusqlite::Transaction<'_>, rows: &mut usize, usn: &mut i64| -> Result<()> {
+            for id in &deletion.play_ids {
+                *usn = next_usn(tx)?;
+                let changed = tx.execute(
+                    "UPDATE djmdSongHistory SET rb_local_deleted = ?1, rb_local_usn = ?2, updated_at = ?3
+                     WHERE ID = ?4 AND rb_local_deleted = ?5",
+                    params![to, *usn, stamp, id, from],
+                )?;
+                if changed != 1 {
+                    return Err(DbError::Conflict("the history has changed since".to_owned()));
+                }
+                *rows += changed;
+            }
+            Ok(())
+        };
+        let nodes = |tx: &rusqlite::Transaction<'_>, rows: &mut usize, usn: &mut i64| -> Result<()> {
+            for id in &deletion.history_ids {
+                *usn = next_usn(tx)?;
+                let changed = tx.execute(
+                    "UPDATE djmdHistory SET rb_local_deleted = ?1, rb_local_usn = ?2, updated_at = ?3
+                     WHERE ID = ?4 AND rb_local_deleted = ?5",
+                    params![to, *usn, stamp, id, from],
+                )?;
+                if changed != 1 {
+                    return Err(DbError::Conflict("the history has changed since".to_owned()));
+                }
+                *rows += changed;
+            }
+            Ok(())
+        };
+        if deleted {
+            plays(&tx, &mut rows, &mut usn)?;
+            nodes(&tx, &mut rows, &mut usn)?;
+        } else {
+            nodes(&tx, &mut rows, &mut usn)?;
+            plays(&tx, &mut rows, &mut usn)?;
+        }
+        set_counter(&tx, usn)?;
+        tx.commit()?;
+        Ok(Changed { rows, usn })
     }
 
     /// Add Artwork and Delete Artwork on the information panel.

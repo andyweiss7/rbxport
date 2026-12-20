@@ -150,6 +150,8 @@
   "FLAC File": "FLAC文件",
   "WAV File": "WAV文件",
   "AIFF File": "AIFF文件",
+  "Delete History": "删除历史记录",
+  "Delete {name} from the history? The tracks stay in the Collection.": "从历史记录中删除 {name}？曲目会保留在收藏中。",
   "Add Artwork": "添加专辑封面",
   "Add Tracks…": "添加曲目…",
   "Add Folder…": "添加文件夹…",

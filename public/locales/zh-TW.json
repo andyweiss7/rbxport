@@ -142,6 +142,8 @@
   "FLAC File": "FLAC檔案",
   "WAV File": "WAV 檔案",
   "AIFF File": "AIFF 檔案",
+  "Delete History": "刪除歷史記錄",
+  "Delete {name} from the history? The tracks stay in the Collection.": "要從歷史記錄中刪除 {name} 嗎？曲目會保留在收藏中。",
   "Add Artwork": "新增專輯封面",
   "Add Tracks…": "新增曲目…",
   "Add Folder…": "新增資料夾…",

@@ -2109,6 +2109,24 @@ function AppBody() {
           }).catch(error => refuse(error instanceof Error ? error.message : "That could not be saved."));
         return;
       }
+      if (node.kind === "history") {
+        if (readOnly) { explainEditLock(); return; }
+        const doomed = subtreeIds(tree, node);
+        void confirmRemoval(t("Delete {name} from the history? The tracks stay in the Collection.", { name: node.name }))
+          .then((confirmed) => {
+            if (!confirmed) return;
+            write(async (backend) => {
+              const history = await backend.edits.deleteHistory(node.id);
+              setEditHistory(history);
+              setLibraryEditHistory(history.undoLabel, history.redoLabel);
+              // Stay in the Histories section: its heading takes the
+              // selection a deleted session or folder held.
+              if (selectedNode !== null && doomed.has(selectedNode.id)) setSelectedNode(tree.find((n) => n.kind === "histories") ?? null);
+              return `Deleted ${node.name}.`;
+            });
+          });
+        return;
+      }
       write(async (backend) => {
         const history = await backend.edits.deletePlaylist(node.id);
         setEditHistory(history);

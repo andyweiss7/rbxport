@@ -135,6 +135,8 @@
   "FLAC File": "Soubor FLAC",
   "WAV File": "Soubor WAV",
   "AIFF File": "Soubor AIFF",
+  "Delete History": "Smazat historii",
+  "Delete {name} from the history? The tracks stay in the Collection.": "Smazat {name} z historie? Skladby zůstanou v kolekci.",
   "Add Artwork": "Přidat obrázek",
   "Add Tracks…": "Přidat skladby…",
   "Add Folder…": "Přidat složku…",

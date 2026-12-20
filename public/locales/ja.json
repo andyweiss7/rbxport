@@ -154,6 +154,8 @@
   "FLAC File": "FLACファイル",
   "WAV File": "WAV ファイル",
   "AIFF File": "AIFF ファイル",
+  "Delete History": "履歴を削除",
+  "Delete {name} from the history? The tracks stay in the Collection.": "{name} を履歴から削除しますか？トラックはコレクションに残ります。",
   "Add Artwork": "アートワークを追加",
   "Add Tracks…": "トラックを追加…",
   "Add Folder…": "フォルダーを追加…",

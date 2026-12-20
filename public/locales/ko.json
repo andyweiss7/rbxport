@@ -137,6 +137,8 @@
   "FLAC File": "FLAC 파일",
   "WAV File": "WAV 파일",
   "AIFF File": "AIFF 파일",
+  "Delete History": "히스토리 삭제",
+  "Delete {name} from the history? The tracks stay in the Collection.": "{name}을(를) 히스토리에서 삭제할까요? 트랙은 컬렉션에 남습니다.",
   "Add Artwork": "아트워크 추가하기",
   "Add Tracks…": "트랙 추가…",
   "Add Folder…": "폴더 추가…",

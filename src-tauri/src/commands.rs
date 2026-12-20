@@ -888,6 +888,7 @@ fn touched_by(edit: &LibraryEdit) -> Touched {
         LibraryEdit::Track(_) | LibraryEdit::KeyEdit { .. } | LibraryEdit::TagEdit { .. } | LibraryEdit::TrackTags { .. } | LibraryEdit::Relocate(_)
         | LibraryEdit::MyTagOrder(_) | LibraryEdit::MyTagMove(_) | LibraryEdit::DeleteTracks(_) => Touched::Tracks,
         LibraryEdit::Cues(revision) => Touched::Cues(revision.content().to_owned()),
+        LibraryEdit::DeleteHistory(_) => Touched::Histories(Vec::new()),
         LibraryEdit::ListRemoval(removal) => match removal.list() {
             rbl_db::write::RemovalList::TagList => Touched::TagList,
             rbl_db::write::RemovalList::History(_) => Touched::Histories(Vec::new()),
@@ -917,7 +918,7 @@ fn check_history(writer: &rbl_db::write::Writer, edit: &LibraryEdit, undo: bool)
             tags.iter().try_for_each(|value| writer.check_tag_edit(value, undo))?;
             comments.iter().try_for_each(|value| writer.check_track_edit(value, undo))
         }
-        LibraryEdit::DeletePlaylist(_) | LibraryEdit::RenamePlaylist(_) | LibraryEdit::MovePlaylist(_)
+        LibraryEdit::DeletePlaylist(_) | LibraryEdit::DeleteHistory(_) | LibraryEdit::RenamePlaylist(_) | LibraryEdit::MovePlaylist(_)
         | LibraryEdit::ReplacePlaylist(_) | LibraryEdit::SortPlaylists(_) | LibraryEdit::RemovePlaylistTracks(_)
         | LibraryEdit::AddPlaylistTracks { .. } | LibraryEdit::ReorderPlaylist(_)
         // Checked in the one transaction that writes it (#508).
@@ -950,6 +951,7 @@ fn check_history(writer: &rbl_db::write::Writer, edit: &LibraryEdit, undo: bool)
 fn apply_history(writer: &mut rbl_db::write::Writer, edit: &LibraryEdit, undo: bool) -> Result<(), rbl_db::DbError> {
     match edit {
         LibraryEdit::DeletePlaylist(value) => if undo { writer.restore_playlist(value) } else { writer.redo_playlist_deletion(value) }.map(|_| ()),
+        LibraryEdit::DeleteHistory(value) => if undo { writer.restore_history(value) } else { writer.redo_history_deletion(value) }.map(|_| ()),
         LibraryEdit::RenamePlaylist(value) => if undo { writer.undo_rename(value) } else { writer.redo_rename(value) }.map(|_| ()),
         LibraryEdit::MovePlaylist(value) => if undo { writer.undo_move(value) } else { writer.redo_move(value) }.map(|_| ()),
         LibraryEdit::ReplacePlaylist(value) => if undo { writer.undo_replacement(value) } else { writer.redo_replacement(value) }.map(|_| ()),
@@ -5452,6 +5454,19 @@ pub fn reset_played_tracks<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: S
     if state.reset_played() {
         let _ = tauri::Emitter::emit(&app, crate::link::PLAYED_CHANGED, ());
     }
+}
+
+/// Delete History: a session, or a year or month folder and every session
+/// under it, leaves the history tree. One step of Edit › Undo.
+#[tauri::command]
+pub async fn delete_history<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> AppResult<EditHistoryDto> {
+    recorded_edit(app, state, "delete_history", Touched::Histories(Vec::new()), "Delete History", move |w| {
+        w.delete_history_with_undo(&id).map(|(_, edit)| LibraryEdit::DeleteHistory(edit))
+    }).await
 }
 
 /// Remove from History: the tracks' plays leave the session.

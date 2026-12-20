@@ -2163,6 +2163,8 @@ export interface Edits {
   resetPlayCount(tracks: string[]): Promise<EditHistoryState>;
   /** A play: the track goes on today's history session and its count goes up. */
   recordPlay(track: string): Promise<number>;
+  /** Delete History: a session, or a folder and every session under it. One step of Undo. */
+  deleteHistory(id: string): Promise<EditHistoryState>;
   /** Remove from History: the tracks' plays leave the session. */
   removeFromHistory(history: string, tracks: string[]): Promise<number>;
   /** Remove from Collection: the tracks leave the library and every playlist. The files stay. */

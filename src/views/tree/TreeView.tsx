@@ -383,7 +383,7 @@ const Row = memo(function Row({
 
 /** The tree kinds a right-click opens a menu over. */
 const MENU_KINDS: ReadonlySet<TreeNode["kind"]> = new Set([
-  "directory", "collection", "playlist", "smartPlaylist", "folder", "devicePlaylists", "deviceFolder", "devicePlaylist",
+  "directory", "collection", "playlist", "smartPlaylist", "folder", "history", "devicePlaylists", "deviceFolder", "devicePlaylist",
 ]);
 
 /** A stick's own playlists and folders, which its menus and renames act on. */
@@ -901,11 +901,11 @@ export const TreeView = memo(function TreeView({
           x={menu.x}
           y={menu.y}
           rows={treeMenu(
-            menu.node.kind === "directory" ? "directory" : menu.node.kind === "collection" ? "collection" : menu.node.kind === "folder" ? "folder" : menu.node.kind === "smartPlaylist" ? "smartPlaylist" : "playlist",
+            menu.node.kind === "history" ? "history" : menu.node.kind === "directory" ? "directory" : menu.node.kind === "collection" ? "collection" : menu.node.kind === "folder" ? "folder" : menu.node.kind === "smartPlaylist" ? "smartPlaylist" : "playlist",
             exportDevices,
             childrenOf(nodes, menu.node.kind === "collection" ? TREE_ROOT : menu.node.id).length > 0,
           )}
-          label={menu.node.kind === "directory" || menu.node.kind === "folder" ? "Folder" : menu.node.kind === "collection" ? "Playlists" : "Playlist"}
+          label={menu.node.kind === "history" ? "History" : menu.node.kind === "directory" || menu.node.kind === "folder" ? "Folder" : menu.node.kind === "collection" ? "Playlists" : "Playlist"}
           context={{ inPlaylist: true, hasFile: true, readOnly: readOnly || (menu.node.kind === "directory" && !onImportFolderPlaylist) }}
           onChoose={(action) => {
             if (action.startsWith("exportTo:")) {

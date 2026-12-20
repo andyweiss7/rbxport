@@ -238,6 +238,8 @@
     "AIFF File": "AIFF File",
     "kbps": "kbps",
     "Add Artwork": "Add Artwork",
+    "Delete History": "Delete History",
+    "Delete {name} from the history? The tracks stay in the Collection.": "Delete {name} from the history? The tracks stay in the Collection.",
     "Add Tracks…": "Add Tracks…",
     "Add Folder…": "Add Folder…",
     "Delete Artwork": "Delete Artwork",
