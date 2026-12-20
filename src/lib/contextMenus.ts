@@ -35,6 +35,9 @@ export type TrackAction =
   | "loadPlayer2"
   | "autoRelocate"
   | "relocate"
+  /** Add Tracks… / Add Folder… into the open playlist or the Collection. */
+  | "addTracks"
+  | "addFolder"
   /** A device track into one of its own library's playlists. */
   | `deviceAddToPlaylist:${string}`;
 

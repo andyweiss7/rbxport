@@ -31,7 +31,7 @@ import {
 } from "@/lib/selection";
 import { ContextMenu } from "@/components/ContextMenu";
 import {
-  deleteKeyAction, deviceTrackMenu, missingTrackMenuFor, MISSING_TRACK_TITLE, trackMenuFor, type MenuTarget,
+  deleteKeyAction, deviceTrackMenu, missingTrackMenuFor, MISSING_TRACK_TITLE, SEPARATOR, trackMenuFor, type MenuTarget,
 } from "@/lib/contextMenus";
 import { hasLooseId } from "@/lib/explorer";
 import { previewFromClick, WaveformPreview } from "./WaveformPreview";
@@ -2803,10 +2803,19 @@ export const TrackTable = memo(function TrackTable({
         <ContextMenu
           x={trackMenu.x}
           y={trackMenu.y}
-          rows={missingState === "all" ? missingTrackMenuFor(spec.source.kind) : trackMenuFor(players, playlists, devices, {
-            tagList: spec.source.kind === "tagList",
-            explorer: spec.source.kind === "folder",
-          })}
+          rows={missingState === "all" ? missingTrackMenuFor(spec.source.kind) : [
+            ...trackMenuFor(players, playlists, devices, {
+              tagList: spec.source.kind === "tagList",
+              explorer: spec.source.kind === "folder",
+            }),
+            // The pickers of the empty space's menu, here too: a full list
+            // has no empty space to right-click.
+            ...(onAddFiles ? [
+              SEPARATOR,
+              { label: "Add Tracks…", action: "addTracks" as const, importsLoose: true },
+              { label: "Add Folder…", action: "addFolder" as const, importsLoose: true },
+            ] : []),
+          ]}
           title={missingState === "all" ? translate(MISSING_TRACK_TITLE) : undefined}
           label="Track"
           context={{
@@ -2827,6 +2836,10 @@ export const TrackTable = memo(function TrackTable({
               return;
             }
             switch (action) {
+              case "addTracks":
+              case "addFolder":
+                onAddFiles?.(action === "addFolder");
+                break;
               case "importToCollection":
                 runCommand("importToCollection", { scope: listScope });
                 break;
