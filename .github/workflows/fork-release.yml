@@ -20,6 +20,10 @@ on:
         description: Release tag
         required: true
         default: v1.13.0-linkcue.1
+      mac_runner:
+        description: macOS runner (macos-15-intel when arm64 runners are short)
+        required: false
+        default: macos-latest
 
 permissions:
   contents: write
@@ -39,8 +43,9 @@ jobs:
       - id: pick
         env:
           MESSAGE: ${{ github.event.head_commit.message }}
+          MAC_RUNNER: ${{ github.event.inputs.mac_runner }}
         run: |
-          mac='{"platform":"macos-latest","args":"--target universal-apple-darwin --bundles dmg"}'
+          mac='{"platform":"'"${MAC_RUNNER:-macos-latest}"'","args":"--target universal-apple-darwin --bundles dmg"}'
           win='{"platform":"windows-latest","args":"--bundles nsis"}'
           linux='{"platform":"ubuntu-22.04","args":"--bundles deb,appimage"}'
           if [[ "$MESSAGE" == *"[all-platforms]"* ]]; then
