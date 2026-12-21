@@ -286,6 +286,9 @@ fn serve(
     // Diagnostic: what the mixer says, logged only when it changes, so a
     // touch cue on a player and its release can be read in the Log window.
     let mut said: Option<(bool, u8)> = None;
+    // Diagnostic: a player's own LINK CUE audio, if it reaches us at all
+    // (a touch cue), and when it stops coming.
+    let mut player_audio: Option<(Ipv4Addr, u8, Instant)> = None;
     while !stop.load(Ordering::SeqCst) {
         let (len, from) = match socket.recv_from(&mut buf) {
             Ok(got) => got,
@@ -304,6 +307,21 @@ fn serve(
             continue;
         }
         let kind = cue::cue_kind(packet);
+        if kind == Some(cue::KIND_AUDIO) {
+            if let Ok(audio) = CueAudio::decode(packet) {
+                if player_audio.is_none() {
+                    tracing::info!(player = %from.ip(), number = audio.number, request = ?audio.request,
+                        "LINK CUE audio from a player started");
+                }
+                player_audio = Some((*from.ip(), audio.number, Instant::now()));
+            }
+        }
+        if let Some((ip, n, at)) = player_audio {
+            if at.elapsed() > Duration::from_millis(150) {
+                tracing::info!(player = %ip, number = n, "LINK CUE audio from a player stopped");
+                player_audio = None;
+            }
+        }
         if kind == Some(cue::KIND_HANDOVER) {
             tracing::info!(mixer = %from.ip(), len, "LINK CUE handover from the mixer");
         }
