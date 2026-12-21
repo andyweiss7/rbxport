@@ -283,6 +283,9 @@ fn serve(
     let mut buf = [0_u8; 2048];
     let mut out = Vec::with_capacity(cue::AUDIO_LEN);
     let mut pcm = [0_i16; CUE_FRAMES * 2];
+    // Diagnostic: what the mixer says, logged only when it changes, so a
+    // touch cue on a player and its release can be read in the Log window.
+    let mut said: Option<(bool, u8)> = None;
     while !stop.load(Ordering::SeqCst) {
         let (len, from) = match socket.recv_from(&mut buf) {
             Ok(got) => got,
@@ -300,8 +303,23 @@ fn serve(
         if ours == 0 || !known(*from.ip()) {
             continue;
         }
-        if cue::cue_kind(packet) == Some(cue::KIND_TIMING) {
+        let kind = cue::cue_kind(packet);
+        if kind == Some(cue::KIND_HANDOVER) {
+            tracing::info!(mixer = %from.ip(), len, "LINK CUE handover from the mixer");
+        }
+        if kind == Some(cue::KIND_TIMING) {
             let Ok(timing) = CueTiming::decode(packet) else { continue };
+            if said != Some((timing.on, timing.source)) {
+                said = Some((timing.on, timing.source));
+                tracing::info!(
+                    mixer = %from.ip(),
+                    link_cue_on = timing.on,
+                    source = timing.source,
+                    us = ours,
+                    playing = cue.source.read().as_ref().is_some_and(|s| s.playing()),
+                    "LINK CUE timing changed"
+                );
+            }
             if cue.answer_into(*from.ip(), ours, name, &timing, &mut out, &mut pcm) {
                 // A lost answer is the next timing's to make up, 7 ms later.
                 let _ = socket.send_to(&out, SocketAddrV4::new(*from.ip(), mixer_port));
