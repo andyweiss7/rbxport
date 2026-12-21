@@ -25,8 +25,13 @@
 //! the next 7 ms. After a timing we left unanswered, or a pause in what we
 //! sent, the next packet takes over again: a mixer that ran dry let its
 //! source go. A player that takes the cue over (a CDJ-3000's touch cue)
-//! keeps it until our playback starts again: we do not fight a DJ cueing
-//! on a deck.
+//! keeps it until our playback starts again, or until the mixer's LINK
+//! CUE is turned off and on again while we play: we do not fight a DJ
+//! cueing on a deck. A mixer names the player it elected last even once
+//! the touch is let go, and the player, while LINK CUE is on, goes on
+//! sending it silence (djl-analysis `touch_audio.adoc`), so nothing on the
+//! link says the touch ended; with LINK CUE off the player stops sending,
+//! so turned on again, it is ours.
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
@@ -87,6 +92,8 @@ struct Decider {
     number: u8,
     sent: Option<Instant>,
     answered: u32,
+    /// The mixer's LINK CUE button, at the last timing.
+    was_on: bool,
 }
 
 impl Decider {
@@ -108,6 +115,11 @@ impl Decider {
         if playing && !self.playing {
             self.claim = true;
         }
+        if t.on && !self.was_on && known && self.last.is_some() {
+            // LINK CUE turned on again: a player that had the cue let it go.
+            self.claim = true;
+        }
+        self.was_on = t.on;
         self.playing = playing;
         if !known {
             // A mixer heard first, or again: asked for the cue while
@@ -283,12 +295,9 @@ fn serve(
     let mut buf = [0_u8; 2048];
     let mut out = Vec::with_capacity(cue::AUDIO_LEN);
     let mut pcm = [0_i16; CUE_FRAMES * 2];
-    // Diagnostic: what the mixer says, logged only when it changes, so a
-    // touch cue on a player and its release can be read in the Log window.
+    // What the mixer says, logged when it changes: its LINK CUE button and
+    // the source it elected, so a hand-over can be read in the Log window.
     let mut said: Option<(bool, u8)> = None;
-    // Diagnostic: a player's own LINK CUE audio, if it reaches us at all
-    // (a touch cue), and when it stops coming.
-    let mut player_audio: Option<(Ipv4Addr, u8, Instant)> = None;
     while !stop.load(Ordering::SeqCst) {
         let (len, from) = match socket.recv_from(&mut buf) {
             Ok(got) => got,
@@ -307,29 +316,11 @@ fn serve(
             continue;
         }
         let kind = cue::cue_kind(packet);
-        if kind == Some(cue::KIND_AUDIO) {
-            if let Ok(audio) = CueAudio::decode(packet) {
-                if player_audio.is_none() {
-                    tracing::info!(player = %from.ip(), number = audio.number, request = ?audio.request,
-                        "LINK CUE audio from a player started");
-                }
-                player_audio = Some((*from.ip(), audio.number, Instant::now()));
-            }
-        }
-        if let Some((ip, n, at)) = player_audio {
-            if at.elapsed() > Duration::from_millis(150) {
-                tracing::info!(player = %ip, number = n, "LINK CUE audio from a player stopped");
-                player_audio = None;
-            }
-        }
-        if kind == Some(cue::KIND_HANDOVER) {
-            tracing::info!(mixer = %from.ip(), len, "LINK CUE handover from the mixer");
-        }
         if kind == Some(cue::KIND_TIMING) {
             let Ok(timing) = CueTiming::decode(packet) else { continue };
             if said != Some((timing.on, timing.source)) {
                 said = Some((timing.on, timing.source));
-                tracing::info!(
+                tracing::debug!(
                     mixer = %from.ip(),
                     link_cue_on = timing.on,
                     source = timing.source,
@@ -417,6 +408,34 @@ mod tests {
             d.answer(MIXER, 17, &timing(5, true, 2), t0 + Duration::from_millis(28), true),
             Some(CueRequest::TakeOver)
         );
+    }
+
+    #[test]
+    fn link_cue_turned_off_and_on_takes_the_cue_back_from_a_player() {
+        let mut d = Decider::default();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        d.answer(MIXER, 17, &timing(1, true, 0), t0, true);
+        // A CDJ-3000 (player 2) touched its waveform, then let it go: the
+        // mixer still names it.
+        assert_eq!(d.answer(MIXER, 17, &timing(2, true, 2), at(7), true), None);
+        assert_eq!(d.answer(MIXER, 17, &timing(3, true, 2), at(14), true), None);
+        // LINK CUE off, then on again: ours.
+        assert_eq!(d.answer(MIXER, 17, &timing(4, false, 2), at(21), true), None);
+        assert_eq!(d.answer(MIXER, 17, &timing(5, true, 2), at(28), true), Some(CueRequest::TakeOver));
+        assert_eq!(d.answer(MIXER, 17, &timing(6, true, 17), at(35), true), Some(CueRequest::GoOn));
+    }
+
+    #[test]
+    fn link_cue_turned_on_while_nothing_plays_takes_nothing() {
+        let mut d = Decider::default();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        d.answer(MIXER, 17, &timing(1, true, 2), t0, false);
+        d.answer(MIXER, 17, &timing(2, false, 2), at(7), false);
+        assert_eq!(d.answer(MIXER, 17, &timing(3, true, 2), at(14), false), None);
+        // Still the player's: nothing played since.
+        assert_eq!(d.answer(MIXER, 17, &timing(4, true, 2), at(21), false), None);
     }
 
     #[test]

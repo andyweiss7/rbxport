@@ -28,7 +28,10 @@ unit such as the XDJ-RX3 has its own LINK CUE for its own preview player and
 takes no audio from a computer.
 
 A CDJ-3000 that uses touch cue takes the mixer's cue over. rbxport takes it back
-the next time playback starts.
+the next time playback starts, or when you turn the mixer's LINK CUE off and on
+again while rbxport plays. Letting go of the touchscreen is not enough: the
+mixer still names the CDJ as its source, and nothing on the network says the
+touch has ended.
 
 ## Limits
 
