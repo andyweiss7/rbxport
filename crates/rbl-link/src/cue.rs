@@ -295,9 +295,6 @@ fn serve(
     let mut buf = [0_u8; 2048];
     let mut out = Vec::with_capacity(cue::AUDIO_LEN);
     let mut pcm = [0_i16; CUE_FRAMES * 2];
-    // What the mixer says, logged when it changes: its LINK CUE button and
-    // the source it elected, so a hand-over can be read in the Log window.
-    let mut said: Option<(bool, u8)> = None;
     while !stop.load(Ordering::SeqCst) {
         let (len, from) = match socket.recv_from(&mut buf) {
             Ok(got) => got,
@@ -315,20 +312,8 @@ fn serve(
         if ours == 0 || !known(*from.ip()) {
             continue;
         }
-        let kind = cue::cue_kind(packet);
-        if kind == Some(cue::KIND_TIMING) {
+        if cue::cue_kind(packet) == Some(cue::KIND_TIMING) {
             let Ok(timing) = CueTiming::decode(packet) else { continue };
-            if said != Some((timing.on, timing.source)) {
-                said = Some((timing.on, timing.source));
-                tracing::debug!(
-                    mixer = %from.ip(),
-                    link_cue_on = timing.on,
-                    source = timing.source,
-                    us = ours,
-                    playing = cue.source.read().as_ref().is_some_and(|s| s.playing()),
-                    "LINK CUE timing changed"
-                );
-            }
             if cue.answer_into(*from.ip(), ours, name, &timing, &mut out, &mut pcm) {
                 // A lost answer is the next timing's to make up, 7 ms later.
                 let _ = socket.send_to(&out, SocketAddrV4::new(*from.ip(), mixer_port));
