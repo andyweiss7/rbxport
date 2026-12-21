@@ -33,6 +33,11 @@ again while rbxport plays. Letting go of the touchscreen is not enough: the
 mixer still names the CDJ as its source, and nothing on the network says the
 touch has ended.
 
+A DJM-2000nexus has no LINK CUE of its own; with a modified firmware that
+gives the cue back once the CDJ stops sending, rbxport keeps offering its
+audio while it plays, so it is back in the headphones as soon as the touch is
+let go.
+
 ## Limits
 
 - Only one mixer is answered at a time: the first one heard.

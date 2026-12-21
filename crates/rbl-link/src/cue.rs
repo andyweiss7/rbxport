@@ -32,6 +32,13 @@
 //! sending it silence (djl-analysis `touch_audio.adoc`), so nothing on the
 //! link says the touch ended; with LINK CUE off the player stops sending,
 //! so turned on again, it is ours.
+//!
+//! A DJM-2000nexus is a mixer that has no LINK CUE of its own: one runs
+//! it only with a modified firmware, which lets go of a player once its
+//! audio stops and then takes "go on" from whoever sends it. So while we
+//! play and a player has its cue, we go on sending it ours: "go on" from a
+//! source not elected takes nothing from the player while it is touched,
+//! and is what the mixer picks up once the touch is let go.
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
@@ -141,6 +148,9 @@ impl Decider {
             let flowing = self.sent.is_some_and(|at| now.duration_since(at) < PAUSE)
                 && t.counter == self.answered.wrapping_add(1);
             Some(if flowing { CueRequest::GoOn } else { CueRequest::TakeOver })
+        } else if t.on && takes_go_on_back(&t.name) {
+            // A player has the cue: offered, ours again when it lets go.
+            Some(CueRequest::GoOn)
         } else {
             None
         };
@@ -166,6 +176,13 @@ impl Decider {
             _ => CueState::default(),
         }
     }
+}
+
+/// Whether a mixer, by its name, takes "go on" from a source it has not
+/// elected once its own source let go: a DJM-2000nexus, whose LINK CUE is
+/// a modified firmware's.
+fn takes_go_on_back(mixer: &str) -> bool {
+    mixer.starts_with("DJM-2000")
 }
 
 /// LINK CUE's shared state: the source of audio and the decisions. Lives
@@ -409,6 +426,29 @@ mod tests {
         assert_eq!(d.answer(MIXER, 17, &timing(4, false, 2), at(21), true), None);
         assert_eq!(d.answer(MIXER, 17, &timing(5, true, 2), at(28), true), Some(CueRequest::TakeOver));
         assert_eq!(d.answer(MIXER, 17, &timing(6, true, 17), at(35), true), Some(CueRequest::GoOn));
+    }
+
+    #[test]
+    fn a_djm_2000_is_offered_our_audio_while_a_player_has_the_cue() {
+        let mut d = Decider::default();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let djm = |counter: u32, on: bool, source: u8| CueTiming {
+            name: "DJM-2000nexus".to_owned(),
+            mixer: 33,
+            counter,
+            on,
+            source,
+        };
+        assert_eq!(d.answer(MIXER, 17, &djm(1, true, 0), t0, true), Some(CueRequest::TakeOver));
+        // A CDJ-3000 touched: never taken from, only offered "go on".
+        assert_eq!(d.answer(MIXER, 17, &djm(2, true, 2), at(7), true), Some(CueRequest::GoOn));
+        assert_eq!(d.answer(MIXER, 17, &djm(3, true, 2), at(14), true), Some(CueRequest::GoOn));
+        // Let go: the mixer named us again, and we go on.
+        assert_eq!(d.answer(MIXER, 17, &djm(4, true, 17), at(21), true), Some(CueRequest::GoOn));
+        // LINK CUE off, or nothing playing: nothing.
+        assert_eq!(d.answer(MIXER, 17, &djm(5, false, 2), at(28), true), None);
+        assert_eq!(d.answer(MIXER, 17, &djm(6, true, 2), at(35), false), None);
     }
 
     #[test]
