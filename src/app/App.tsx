@@ -3789,7 +3789,7 @@ function AppBody() {
     onAnalysisLock: analysisLock, onAddToPlaylist: addToPlaylist, onAddToTagList: addToTagList,
     onRemoveFromTagList: removeFromTagList, onReloadTag: reloadTag, onExportTrack: exportTrackTo,
     playlists: menuPlaylists, devices: menuDevices, onEditField: editTrackField,
-    onEditBlocked: explainTrackLock, onFocusedRow: openInDeckA,
+    onEditBlocked: explainTrackLock, clicksOnlySelect: linkOn, onFocusedRow: openInDeckA,
     onSelectedRow: setSelectedRow, onSelectedTracks: reportSubSelection, pendingEdits, readOnly,
     dragging: draggedTracks !== null,
     onDropTracks: addDraggedTo, onRemoveTracksFromPlaylist: removeTracksFromPlaylist,
@@ -3799,7 +3799,7 @@ function AppBody() {
     loadedTracks, receiveTrackDrag, layout, loadTrack, openInDeckA, showInformation, revealTrack, rateTrack, commentTrack, editTrackColor, renameColors, resetPlayCount,
     convertMemoryCues, removeFromCollection, importToCollection, autoRelocate, relocate, analysisLock, addToPlaylist,
     addToTagList, removeFromTagList, reloadTag, exportTrackTo, menuPlaylists, menuDevices,
-    editTrackField, readOnly, explainTrackLock, pendingEdits, draggedTracks, addDraggedTo,
+    editTrackField, readOnly, explainTrackLock, linkOn, pendingEdits, draggedTracks, addDraggedTo,
     removeTracksFromPlaylist, removeTracksFromHistory, reorderPlaylist, importDroppedFilesTo,
     analyseTracks, refuse, reportSubSelection,
   ]);
@@ -4135,6 +4135,7 @@ function AppBody() {
           onRenumber={selectedNode?.kind === "playlist" ? reorderPlaylistTracks : undefined}
           onEditField={editTrackField}
           onEditBlocked={explainTrackLock}
+          clicksOnlySelect={linkOn}
           libraryGeneration={libraryGeneration}
           pendingEdits={pendingEdits}
           pendingRows={jobList

@@ -233,7 +233,7 @@ const Stars = memo(function Stars({
  * safe.
  */
 const EditableCell = memo(function EditableCell({
-  value, label, col, onCommit, onClick, tip, doubleClickLoads = false, onEditBlocked, choices, choiceLabel, literalChoices, display, lit, onOpen, className,
+  value, label, col, onCommit, onClick, tip, doubleClickLoads = false, onEditBlocked, clicksOnlySelect = false, choices, choiceLabel, literalChoices, display, lit, onOpen, className,
 }: {
   value: string;
   /** What the cell shows when it is not being edited; the value itself when absent. */
@@ -256,6 +256,8 @@ const EditableCell = memo(function EditableCell({
   col: string;
   onCommit: (next: string) => void;
   onEditBlocked?: (() => void) | undefined;
+  /** A click never opens the cell, nor explains why it does not. */
+  clicksOnlySelect?: boolean | undefined;
   /**
    * Edit Library › Double-click to edit is off: a click on this cell of a
    * row that is already selected opens it, as in rekordbox. On, and only a
@@ -324,6 +326,7 @@ const EditableCell = memo(function EditableCell({
         }}
         onClick={onClick ? (e) => {
           if (doubleClickLoads && e.detail > 1) return;
+          if (clicksOnlySelect) return;
           if (pressedOnSelected.current) begin();
         } : undefined}
         onDoubleClick={(e) => {
@@ -425,7 +428,7 @@ const EditableCell = memo(function EditableCell({
 
 const TrackRow = memo(function TrackRow({
   row, top, selected, played, loaded, onSelect, onOpen, onDragStart, onDragEnd, index, columns, onRate,
-  onComment, onEditField, onEditColor, onColorMenu, onEditBlocked, onMenu, keyDisplay, keyChoices, onOpenKeys, previewCues, clickToEdit, tooltips, trafficKey, trafficReach,
+  onComment, onEditField, onEditColor, onColorMenu, onEditBlocked, clicksOnlySelect, onMenu, keyDisplay, keyChoices, onOpenKeys, previewCues, clickToEdit, tooltips, trafficKey, trafficReach,
   reorderable, isLocalDrag, dropEdge, onReorderOver, onReorderDrop, startupCache, previewHeight, colorNames,
 }: {
   row: RowDto | undefined;
@@ -472,6 +475,7 @@ const TrackRow = memo(function TrackRow({
   /** A right-click on the Color cell: the colours' menu, not the track's. */
   onColorMenu: ((at: { x: number; y: number }) => void) | undefined;
   onEditBlocked?: (() => void) | undefined;
+  clicksOnlySelect?: boolean | undefined;
   onMenu: (index: number, row: RowDto, at: { x: number; y: number }) => void;
   onDragEnd: () => void;
   /** The list can be reordered by hand, so a drop here means something. */
@@ -719,6 +723,7 @@ const TrackRow = memo(function TrackRow({
               key={col.key}
               value={row.comment}
               onEditBlocked={onEditBlocked}
+              clicksOnlySelect={clicksOnlySelect}
               label="Comment"
               col={col.key}
               onCommit={(next) => onComment(row.id, next)}
@@ -753,6 +758,7 @@ const TrackRow = memo(function TrackRow({
                   onOpen: onOpenKeys,
                 } : {})}
                 onEditBlocked={onEditBlocked}
+                clicksOnlySelect={clicksOnlySelect}
                 label={col.label}
                 col={col.key}
                 onCommit={(next) => onEditField(row.id, field, next)}
@@ -820,6 +826,7 @@ const TrackRow = memo(function TrackRow({
                 onClick={clickToEdit && selected}
                 doubleClickLoads={clickToEdit}
                 onEditBlocked={onEditBlocked}
+                clicksOnlySelect={clicksOnlySelect}
                 tip={undefined}
               />
             );
@@ -988,6 +995,12 @@ export interface TrackTableProps {
    */
   onEditField?: ((id: string, field: TrackField, value: string) => void) | undefined;
   onEditBlocked?: (() => void) | undefined;
+  /**
+   * Clicking a selected row again only selects it, without a word about the
+   * edit lock. While a set is played the list is clicked to pick tracks, and
+   * a click there is not a request to edit.
+   */
+  clicksOnlySelect?: boolean | undefined;
   /** Bumped when the library changes, so cached pages are dropped. */
   libraryGeneration?: number;
   /** Edits shown before the backend has caught up. */
@@ -1192,7 +1205,7 @@ const SUMMARY_SORT_CHOICES = [
 export const TrackTable = memo(function TrackTable({
   loadedTracks = [], deckTrackIds = NO_DECKS, onShowCollection, onOpenPlaylist, spec, onSortChange, summarySort = false, onSelectionChange, onTotalsChange, title, query, onQueryChange, searchRef, searchField = "all", onSearchFieldChange,
   columns: layoutColumns, onColumnMove, onColumnResize, onColumnToggle, onColumnAutoSize,
-  onColumnAutoSizeAll, onFocusedRow, onDragTracks, dragging = false, onDropTracks, onDropFiles, onAddFiles, onDragError, onRate, onComment, onReorder, onRenumber, subBrowser = false, headless = false, onEditField, onEditColor, onRenameColors, onEditBlocked, seed, onFirstRows,
+  onColumnAutoSizeAll, onFocusedRow, onDragTracks, dragging = false, onDropTracks, onDropFiles, onAddFiles, onDragError, onRate, onComment, onReorder, onRenumber, subBrowser = false, headless = false, onEditField, onEditColor, onRenameColors, onEditBlocked, clicksOnlySelect, seed, onFirstRows,
   libraryGeneration, pendingEdits, pendingRows = 0, onSelectedTracks, onAnalyse,
   onShowInformation, onShowInFinder, onRemoveFromPlaylist, onRemoveFromHistory, onResetPlayCount,
   onRemoveFromCollection, onAutoRelocate, onRelocate, onConvertMemoryCues, readOnly = false,
@@ -2754,6 +2767,7 @@ export const TrackTable = memo(function TrackTable({
                 // stay in the device panel's Color tab.
                 onColorMenu={onRenameColors && spec.source.kind !== "device" ? openColorMenu : undefined}
                 onEditBlocked={onEditBlocked}
+                clicksOnlySelect={clicksOnlySelect}
                 keyDisplay={keyDisplay}
                 keyChoices={keyChoices}
                 onOpenKeys={loadKeyChoices}

@@ -60,7 +60,7 @@ export type SubListProps = Pick<
   | "onResetPlayCount" | "onConvertMemoryCues" | "onRemoveFromCollection" | "onImportToCollection"
   | "onAutoRelocate" | "onRelocate"
   | "onAnalysisLock" | "onAddToPlaylist" | "onAddToTagList" | "onRemoveFromTagList" | "onReloadTag"
-  | "onExportTrack" | "playlists" | "devices" | "onEditField" | "onEditBlocked" | "onFocusedRow"
+  | "onExportTrack" | "playlists" | "devices" | "onEditField" | "onEditBlocked" | "clicksOnlySelect" | "onFocusedRow"
   | "onSelectedRow" | "onSelectedTracks" | "loadedTracks"
 > & {
   /** Resolves true once removed; false when declined or refused. */
