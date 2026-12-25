@@ -1916,7 +1916,10 @@ fn metadata_rows(t: &TrackDetails, played: bool, tagged: bool, legacy: bool) -> 
     let genre = Item::line(0, t.genre_id, &t.genre, item_type::GENRE);
     let date_added = Item::line(1, t.row.id, &t.date_added, item_type::DATE_ADDED);
     let comment = Item::line(0, t.row.id, &t.comment, item_type::COMMENT);
-    let year = Item::line(0, t.year, "", item_type::YEAR);
+    // The year as a number, as a player shows it; the release date, when
+    // the library has one, as its text, so what reads the metadata over
+    // the link gets the whole date the stick's export carries.
+    let year = Item::line(0, t.year, &t.release_date, item_type::YEAR);
     let bitrate = Item::line(0, t.bit_rate_kbps, "", item_type::BIT_RATE);
     let label = Item::line(0, t.label_id, &t.label, item_type::LABEL);
     let original_artist = Item::line(0, 0, &t.original_artist, item_type::ORIGINAL_ARTIST);
@@ -2029,6 +2032,7 @@ fn track_info_rows(t: &TrackDetails) -> Vec<Item> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod track_info_tests {
     use super::*;
 
@@ -2037,6 +2041,19 @@ mod track_info_tests {
         for (file_type, sent) in [(1, 1), (4, 4), (5, 5), (11, 11), (12, 12), (0, 1)] {
             let rows = track_info_rows(&TrackDetails { file_type, ..TrackDetails::default() });
             assert_eq!(rows[0].id, sent, "file type {file_type}");
+        }
+    }
+
+    #[test]
+    fn the_year_row_carries_the_release_date_as_its_text() {
+        for legacy in [false, true] {
+            let t = TrackDetails { year: 2027, release_date: "2027-01-08".into(), ..TrackDetails::default() };
+            let rows = metadata_rows(&t, false, false, legacy);
+            let year = rows.iter().find(|r| r.item_type == item_type::YEAR).unwrap();
+            assert_eq!((year.id, year.text.as_str()), (2027, "2027-01-08"));
+            let none = metadata_rows(&TrackDetails { year: 2027, ..TrackDetails::default() }, false, false, legacy);
+            let year = none.iter().find(|r| r.item_type == item_type::YEAR).unwrap();
+            assert_eq!((year.id, year.text.as_str()), (2027, ""));
         }
     }
 }

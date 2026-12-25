@@ -1616,6 +1616,7 @@ impl Catalog for IndexCatalog {
             genre: library.genre_name(row).to_owned(),
             date_added: library.date_added.get(at).to_owned(),
             year: details.as_ref().map_or(0, |d| d.year),
+            release_date: details.as_ref().map(|d| d.release_date.clone()).unwrap_or_default(),
             bit_rate_kbps: details.as_ref().map_or(0, |d| d.bitrate),
             label_id: lookup_id(&library.label, &library.label_ids),
             label: library.label_name(row).to_owned(),

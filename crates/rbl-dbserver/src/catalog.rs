@@ -340,6 +340,9 @@ pub struct TrackDetails {
     /// `YYYY-MM-DD`.
     pub date_added: String,
     pub year: u32,
+    /// `djmdContent.ReleaseDate`, `YYYY-MM-DD` or as much of it as is
+    /// known; empty when there is none.
+    pub release_date: String,
     pub bit_rate_kbps: u32,
     pub label_id: u32,
     pub label: String,
