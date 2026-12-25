@@ -25,6 +25,7 @@ Commands in these guides run from the repository root unless stated otherwise.
 
 - [Track analysis settings](user/analysis-settings.md): choosing stages and queuing a batch.
 - [USB export](user/usb-export.md): compatibility conversion and playlist cleanup.
+- [Updates](user/updates.md): update settings, and the Stable and Nightly channels.
 - [Backups](user/backups.md): backup contents, storage, and restoration.
 - [Waveform scrubbing](user/waveform-scrubbing.md): drag behavior and its audio filter.
 - [LINK CUE](user/link-cue.md): hearing the computer's decks and preview in a DJM's headphone cue.

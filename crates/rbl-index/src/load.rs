@@ -154,23 +154,18 @@ pub fn content_version(db: &Db) -> rusqlite::Result<u64> {
     // a play removed or a play a player added left the snapshot standing,
     // so the next start showed the histories as they were before.
     for table in ["djmdContent", "djmdPlaylist", "djmdSongPlaylist", "djmdHistory", "djmdSongHistory"] {
-        let (usn, rows): (i64, i64) = conn.query_row(
-            &format!(
-                "SELECT COALESCE(MAX(rb_local_usn), 0), COUNT(*) FROM {table}
-                 WHERE rb_local_deleted = 0"
-            ),
+        // Read past a non-numeric value rekordbox's column can hold (#1369).
+        let usn = rbl_db::usn::highest_usn(conn, table, "rb_local_deleted = 0")?;
+        let rows: i64 = conn.query_row(
+            &format!("SELECT COUNT(*) FROM {table} WHERE rb_local_deleted = 0"),
             [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )?;
         // Order matters, so a row moving between tables cannot cancel out.
         mixed = mix(mixed, usn, rows);
     }
-    let (usn, last_row): (i64, i64) = conn.query_row(
-        "SELECT (SELECT COALESCE(MAX(rb_local_usn), 0) FROM djmdCue),
-                (SELECT COALESCE(MAX(rowid), 0) FROM djmdCue)",
-        [],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
+    let usn = rbl_db::usn::highest_usn(conn, "djmdCue", "1")?;
+    let last_row: i64 = conn.query_row("SELECT COALESCE(MAX(rowid), 0) FROM djmdCue", [], |r| r.get(0))?;
     Ok(mix(mixed, usn, last_row))
 }
 
@@ -218,6 +213,27 @@ fn stored_path(r: &rusqlite::Row<'_>) -> rusqlite::Result<rbl_db::StoredPath> {
         service_id: num(r, 34)?,
         device_id: text_or_default(r, 35)?,
     })
+}
+
+fn compact_track_strings(lib: &mut Library) {
+    // The per-row size estimates above can leave megabytes unused, especially
+    // when an arena just crossed its initial capacity and doubled.
+    for column in [
+        &mut lib.title,
+        &mut lib.title_folded,
+        &mut lib.comment,
+        &mut lib.folder_path,
+        &mut lib.file_name,
+        &mut lib.analysis_path,
+        &mut lib.artwork_path,
+        &mut lib.date_added,
+        &mut lib.release_date,
+        &mut lib.date_created,
+        &mut lib.lyricist,
+        &mut lib.message,
+    ] {
+        column.compact();
+    }
 }
 
 /// Builds the index from an open (read-only is fine) library.
@@ -361,6 +377,7 @@ pub fn load_with_cue_reader(
         content_row.insert(numeric_id, row_index);
         lib.ids.push(numeric_id);
     }
+    compact_track_strings(&mut lib);
     lib.count = lib.ids.len();
     stats.tracks = lib.count;
     std::thread::scope(|scope| -> rusqlite::Result<()> {

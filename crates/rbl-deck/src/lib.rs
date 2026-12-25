@@ -35,6 +35,7 @@ pub mod decode;
 mod fade;
 mod limiter;
 mod metronome;
+mod readahead;
 mod meter;
 mod mixer;
 mod paced;
@@ -92,6 +93,10 @@ pub enum DeckError {
     Decode(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    /// The track's file stopped being readable while it played: the disk was
+    /// removed, or kept failing to read after the read-ahead's retries.
+    #[error("the track's file could not be read, so the deck stopped; check that its drive or card is still connected: {0}")]
+    TrackRead(std::io::Error),
     /// The operating system refused to let the deck read the selected track.
     #[error("{}", track_access_message(.0))]
     TrackAccessDenied(std::io::Error),
@@ -898,10 +903,12 @@ impl Engine {
         self.settle_device();
     }
 
-    /// Starts the device when a deck needs it and stops it when neither does.
+    /// Starts rendering when a deck needs it and stops when neither does.
     ///
-    /// A stream that is left running costs a callback every 11 ms for silence,
-    /// which is exactly the sort of idle cost the budget rules out.
+    /// Idle, a device's stream keeps running on silence without rendering the
+    /// decks, so a USB DAC that mutes when its stream stops does not fade the
+    /// next Play or CUE in (see `sink::serve`). The idle cost is a callback that
+    /// only clears its buffer.
     fn settle_device(&self) {
         let wanted = self.any_sounding();
         let result = if wanted { self.sink.start() } else { self.sink.stop() };
@@ -973,6 +980,7 @@ struct DeckReader {
 
 impl DeckReader {
     fn mix_into(&mut self, out: &mut [f32]) {
+        let observed_transport = self.clock.transport();
         // A start held for the beat: the frames of the wait pass in silence
         // — nothing is added to `out` — and the rest of the callback, if
         // any, is played as usual. The wait is counted here, in the output's
@@ -1128,7 +1136,7 @@ impl DeckReader {
             && self.consumer.is_empty()
             && self.clock.end_of_stream()
         {
-            self.clock.play_out();
+            self.clock.play_out(observed_transport);
         }
     }
 

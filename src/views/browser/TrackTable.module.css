@@ -1,6 +1,10 @@
 /* Geometry and colour come from design/tokens; nothing here is a literal. */
 .browser {
   display: grid;
+  /* The title's playlist select can be as wide as the longest option.
+     Keep the scroller in the pane even when the header wants more room. */
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
   /* The column header lives inside the scroller now, so it is not a row here.
      The middle row is the Track Filter bar, nothing when it is closed. */
   grid-template-rows: calc(var(--s-browser-head-h) + var(--s-browser-head-gap)) auto 1fr;
@@ -10,6 +14,8 @@
   min-height: 0;
   background: var(--c-black);
 }
+
+.browser[data-headless] { grid-template-rows: minmax(0, 1fr); }
 
 /* A file dragged in from outside the app, hovering the list. */
 .browser[data-file-over] {
@@ -139,6 +145,25 @@
    header row rather than boxed like the tree's own search. */
 .browserHead .search { flex: 0 1 var(--s-search-w); border: none; }
 
+/* Both lists can be narrow independently of the window. Give the title
+   and search field room by tightening the fixed controls first. */
+@container (width < 470px) {
+  .browserHead { gap: 5px; padding-inline: 5px; }
+  .artworkModes { gap: 4px; }
+  .browserHead > .filterToggle { margin-right: 0; }
+  .trafficBox { gap: 2px; }
+  .trafficMaster { width: 52px; }
+}
+
+@container (width < 280px) {
+  .browserHead { gap: 2px; padding-inline: 2px; }
+  /* The master button opens the same menu as the adjoining arrow. */
+  .trafficChevron { display: none; }
+  .artworkModes { gap: 2px; }
+  .browserHead .search { min-width: 54px; }
+  .title { overflow: hidden; }
+}
+
 .colHead {
   display: grid;
   grid-template-columns: var(--cols);
@@ -220,6 +245,8 @@
      panel's foot whatever the list's length (9.03.41 PM, 18 tracks). */
   grid-row: 3;
 }
+/* A palette's list is its rows alone, so they have the only row there is. */
+.browser[data-headless] > .scroll { grid-row: 1; }
 
 /* Drawn rather than left to the platform. macOS hides its scrollbars until
    something moves, so a list that is wider and longer than its pane gives no

@@ -44,14 +44,13 @@ import { EXTRA_COLUMNS, FIXED_WIDTH, reorderTarget, type ColumnKey, type ColumnS
 import { colorDot, colorNameOf, STOCK_COLOR_NAMES, useColorNames } from "@/store/useColorNames";
 import { COLOR_CHOICES } from "@/views/info/fields";
 import { useTranslation } from "@/i18n";
-import { browseListVars, browseRowScale, formatKey } from "@/lib/preferences";
+import { browseListVars, browseRowScale, browserKeyDisplay, formatKey, type BrowserKeyDisplay } from "@/lib/preferences";
 import { trafficLightLit, type TrafficLightReach } from "@/lib/camelot";
 import { TickIcon } from "@/components/icons";
 import type { ArtworkMode, TrafficLightSource } from "@/lib/session";
 import type { ListPosition } from "@/lib/continuousPlay";
 import { usePreferences, useTooltip } from "@/store/usePreferences";
 import { usePlayedTracks } from "@/store/usePlayedTracks";
-import type { KeyDisplay } from "@/ipc/types";
 import { ColumnMenu } from "./ColumnMenu";
 
 import { setRowDragImage } from "./dragGhost";
@@ -445,8 +444,7 @@ const TrackRow = memo(function TrackRow({
   loaded: boolean;
   index: number;
   columns: readonly ColumnSpec[];
-  /** Preferences: `Ebm` or `2A`. */
-  keyDisplay: KeyDisplay;
+  keyDisplay: BrowserKeyDisplay;
   /** The keys the Key cell offers; null until fetched. */
   keyChoices: readonly string[] | null;
   /** The Key cell opened: fetch the list. */
@@ -980,6 +978,8 @@ export interface TrackTableProps {
   onRenumber?: ((order: readonly string[]) => void) | undefined;
   /** This list is the sub-browser's, which keys reach only while it has the focus. */
   subBrowser?: boolean;
+  /** Rows only, with neither the title row nor the column headings: a palette's list. */
+  headless?: boolean;
   /**
    * Write a metadata field typed over in the list.
    *
@@ -1192,7 +1192,7 @@ const SUMMARY_SORT_CHOICES = [
 export const TrackTable = memo(function TrackTable({
   loadedTracks = [], deckTrackIds = NO_DECKS, onShowCollection, onOpenPlaylist, spec, onSortChange, summarySort = false, onSelectionChange, onTotalsChange, title, query, onQueryChange, searchRef, searchField = "all", onSearchFieldChange,
   columns: layoutColumns, onColumnMove, onColumnResize, onColumnToggle, onColumnAutoSize,
-  onColumnAutoSizeAll, onFocusedRow, onDragTracks, dragging = false, onDropTracks, onDropFiles, onAddFiles, onDragError, onRate, onComment, onReorder, onRenumber, subBrowser = false, onEditField, onEditColor, onRenameColors, onEditBlocked, seed, onFirstRows,
+  onColumnAutoSizeAll, onFocusedRow, onDragTracks, dragging = false, onDropTracks, onDropFiles, onAddFiles, onDragError, onRate, onComment, onReorder, onRenumber, subBrowser = false, headless = false, onEditField, onEditColor, onRenameColors, onEditBlocked, seed, onFirstRows,
   libraryGeneration, pendingEdits, pendingRows = 0, onSelectedTracks, onAnalyse,
   onShowInformation, onShowInFinder, onRemoveFromPlaylist, onRemoveFromHistory, onResetPlayCount,
   onRemoveFromCollection, onAutoRelocate, onRelocate, onConvertMemoryCues, readOnly = false,
@@ -1224,7 +1224,8 @@ export const TrackTable = memo(function TrackTable({
   const extraColumns = useMemo(() => [...EXTRA_COLUMNS, "dateAdded", "releaseDate"].filter((key) => columns.some((column) => column.key === key)), [columns]);
   const view = useTrackView(spec, libraryGeneration, pendingEdits, seed, extraColumns);
   const played = usePlayedTracks();
-  const { keyDisplay, previewCueMarkers, tooltips } = preferences.view;
+  const { previewCueMarkers, tooltips } = preferences.view;
+  const keyDisplay = browserKeyDisplay(preferences.view);
   // The keys the Keyboard pane's preset and the person's own changes give.
   const keyOverrides = keyMap(preferences.keyboard);
   const tip = useTooltip();
@@ -1304,9 +1305,11 @@ export const TrackTable = memo(function TrackTable({
   // is where in the heading it was taken, so the floating copy stays under
   // the pointer at the same place.
   const reorder = useRef<{ key: ColumnKey; x: number; grab: number; moved: boolean } | null>(null);
-  // Set when a drag finishes, so the click that follows does not also sort.
+  // Set when a drag finishes, so that gesture's own click does not also sort.
+  // Cleared by the next press on a heading.
   const draggedRef = useRef(false);
   const headRef = useRef<HTMLDivElement>(null);
+  const colHeaderH = headless ? 0 : COL_HEADER_H;
   // The floating copy of the heading being dragged. Moved by its own style
   // on every mousemove rather than through state, so following the pointer
   // costs no render.
@@ -1449,7 +1452,7 @@ export const TrackTable = memo(function TrackTable({
     // The sticky column header is in the scroller's flow, so the list starts
     // this far down it. Without this the virtualizer's idea of which rows are
     // visible is a header's worth out.
-    scrollMargin: COL_HEADER_H,
+    scrollMargin: colHeaderH,
   });
 
   // A new row height throws away what the virtualizer measured at the old one.
@@ -1503,12 +1506,30 @@ export const TrackTable = memo(function TrackTable({
   // clicking a row. Enter (loading Player 1) and the arrows the deck owns are
   // handled elsewhere; this only moves the browser's cursor.
   const platform = useMemo(detectPlatform, []);
+  // [OBS] rekordbox 7.3.0.0379 arm64: CustomListViewport::selectRow
+  // @0x100ed190c uses the Scroll Center preference for directional selection
+  // once the cursor crosses the middle, with ordinary scrolling for short
+  // viewports. CustomListBox::mouseWheelMove scrolls the viewport independently.
+  const scrollCursor = useCallback((index: number, from: number | null) => {
+    const scroller = scrollRef.current;
+    const available = (scroller?.clientHeight ?? 0) - colHeaderH;
+    if (preferences.view.centerSelectedTrack && scroller && from !== null && available >= rowH * 5) {
+      const center = (index + 0.5) * rowH - available / 2;
+      const crossedCenter = index < from ? center < scroller.scrollTop
+        : index > from && center > scroller.scrollTop;
+      if (crossedCenter) {
+        virtualizer.scrollToOffset(Math.max(0, center));
+        return;
+      }
+    }
+    virtualizer.scrollToIndex(index);
+  }, [preferences.view.centerSelectedTrack, rowH, virtualizer, colHeaderH]);
   const moveCursor = useCallback(
-    (to: number) => {
+    (to: number, from: number | null) => {
       const count = view.count;
       if (count === 0) return;
       const index = Math.max(0, Math.min(to, count - 1));
-      virtualizer.scrollToIndex(index);
+      scrollCursor(index, from);
       const row = view.rowAt(index);
       if (row) {
         setSelection({ ids: new Set([row.id]), anchorIndex: index });
@@ -1525,7 +1546,7 @@ export const TrackTable = memo(function TrackTable({
         );
       });
     },
-    [view, virtualizer],
+    [view, scrollCursor],
   );
   // Selects the track's first row in this list, scrolling it to the middle
   // only when it is not wholly on screen (rekordbox's `browseCenterAt`).
@@ -1536,13 +1557,13 @@ export const TrackTable = memo(function TrackTable({
       const index = (await view.idsInRange(0, view.count)).indexOf(id);
       if (index < 0 || !current()) return false;
       const el = scrollRef.current;
-      if (el && needsCentering(COL_HEADER_H + index * rowH, rowH, el.scrollTop, el.clientHeight, COL_HEADER_H)) {
+      if (el && needsCentering(colHeaderH + index * rowH, rowH, el.scrollTop, el.clientHeight, colHeaderH)) {
         virtualizer.scrollToIndex(index, { align: "center" });
       }
       setSelection({ ids: new Set([id]), anchorIndex: index });
       return true;
     },
-    [view, virtualizer, rowH],
+    [view, virtualizer, rowH, colHeaderH],
   );
   // A new artwork mode, then rekordbox's `movePositionToSelectedRow`: with a
   // selection, the first selected row goes to the top of the list and the
@@ -1652,7 +1673,7 @@ export const TrackTable = memo(function TrackTable({
   const cursorCommand = (move: CursorMove) => () => {
     if (view.count === 0) return false;
     const page = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? 0) / rowH) - 1);
-    const go = (at: number | null) => moveCursor(cursorTarget(move, at, firstIndex, page, view.count));
+    const go = (at: number | null) => moveCursor(cursorTarget(move, at, firstIndex, page, view.count), at);
     // With the cursor row ⌘-clicked off, the keys go from the topmost
     // selected row (see `SelectionState.cursorIndex`), which takes the ids.
     if (cursorNeedsList(selection) && move !== "toTop" && move !== "toBottom") {
@@ -1669,7 +1690,7 @@ export const TrackTable = memo(function TrackTable({
   // held key's repeats each take a step. With no row of this list selected
   // (nothing at all, or only rows of the list shown before or hidden by a
   // search) the key is a plain cursor move, as rekordbox's is.
-  const followCursor = useRef(false);
+  const followCursor = useRef<{ from: number | null } | null>(null);
   const extendCommand = (move: ExtendMove) => () => {
     if (view.count === 0) return false;
     const plain = cursorCommand(move === "extendUp" ? "moveUp" : "moveDown");
@@ -1683,7 +1704,7 @@ export const TrackTable = memo(function TrackTable({
       setSelection((s) => {
         const extended = extendSelection(s, move, listed);
         if (!extended) return s;
-        followCursor.current = true;
+        followCursor.current ??= { from: preferences.view.centerSelectedTrack ? cursorIn(s, listed) : null };
         return extended.selection;
       });
     });
@@ -1692,11 +1713,12 @@ export const TrackTable = memo(function TrackTable({
   // The extended row is scrolled into view, as rekordbox's
   // `selectRowInternal` does for it.
   useEffect(() => {
-    if (!followCursor.current) return;
-    followCursor.current = false;
+    const follow = followCursor.current;
+    if (!follow) return;
+    followCursor.current = null;
     const at = cursorOf(selection);
-    if (at !== null && at < view.count) virtualizer.scrollToIndex(at);
-  }, [selection, view.count, virtualizer]);
+    if (at !== null && at < view.count) scrollCursor(at, follow.from);
+  }, [selection, view.count, scrollCursor]);
   useCommands({
     // The ids come from the backend, which resolves them for every row of
     // the view — including the ones that were never scrolled into range and
@@ -2431,7 +2453,12 @@ export const TrackTable = memo(function TrackTable({
             // drag-and-drop: marking the heading `draggable` makes the browser
             // treat a plain click as the start of a drag and swallow it, which
             // stopped the heading sorting at all.
-            if (e.button !== 0 || col.fixed) return;
+            if (e.button !== 0) return;
+            // Each press starts a new gesture, as JUCE's header clears its drag
+            // state on mouseDown. A drag let go off its heading fires no click
+            // there to consume the flag, which then swallowed the next click (#1365).
+            draggedRef.current = false;
+            if (col.fixed) return;
             const box = e.currentTarget.getBoundingClientRect();
             reorder.current = { key: col.key, x: e.clientX, grab: e.clientX - box.left, moved: false };
           }}
@@ -2489,6 +2516,7 @@ export const TrackTable = memo(function TrackTable({
       data-artwork={artworkMode === "full" && fullArtworkWidth(rowH) === rowH ? "full" : undefined}
       data-browser-side={listScope}
       className={styles.browser}
+      data-headless={headless || undefined}
       style={{
         ["--cols" as string]: gridOf(columns),
         ["--table-w" as string]: `${totalWidthOf(columns)}px`,
@@ -2517,7 +2545,7 @@ export const TrackTable = memo(function TrackTable({
           }
           return;
         }
-        if (dragging && onDropTracks && spec.source.kind === "playlist") {
+        if (dragging && onDropTracks && (spec.source.kind === "playlist" || spec.source.kind === "tagList")) {
           e.preventDefault();
           e.dataTransfer.dropEffect = "copy";
           setFileOver(true);
@@ -2550,9 +2578,9 @@ export const TrackTable = memo(function TrackTable({
           }
           return;
         }
-        if (dragging && onDropTracks && spec.source.kind === "playlist") {
+        if (dragging && onDropTracks && (spec.source.kind === "playlist" || spec.source.kind === "tagList")) {
           e.preventDefault();
-          onDropTracks(spec.source.id);
+          onDropTracks(spec.source.kind === "playlist" ? spec.source.id : "tagList");
           return;
         }
         if (!e.dataTransfer.types.includes("Files") && e.dataTransfer.files.length === 0) return;
@@ -2562,7 +2590,7 @@ export const TrackTable = memo(function TrackTable({
         onDropFiles(Array.from(e.dataTransfer.files));
       }}
     >
-      <div className={styles.browserHead}>
+      {headless ? null : <div className={styles.browserHead}>
         <span className={styles.title} data-testid="browser-title">
           {onOpenPlaylist ? <PlaylistPath
             caption={view.loading ? title : `${spec.source.kind === "collection" || spec.source.kind === "tagList" ? translate(title) : title} (${view.count} ${translate("Tracks")})`}
@@ -2658,7 +2686,7 @@ export const TrackTable = memo(function TrackTable({
         <SearchField className={styles.search} value={query} onChange={onQueryChange}
           scope={searchField} onScopeChange={onSearchFieldChange ?? (() => undefined)} options={TRACK_SEARCH_OPTIONS}
           label="Search within this track list" scopeLabel="Track search scope" inputRef={searchRef} />
-      </div>
+      </div>}
 
       {filterOpen ? filterBar : null}
 
@@ -2677,7 +2705,7 @@ export const TrackTable = memo(function TrackTable({
           heading; sticky keeps it pinned vertically while it scrolls
           horizontally with them.
         */}
-        <div className={styles.colHead} role="row" ref={headRef}>
+        {headless ? null : <div className={styles.colHead} role="row" ref={headRef}>
           {header}
           {dragged ? (
             <div
@@ -2690,7 +2718,7 @@ export const TrackTable = memo(function TrackTable({
               {dragged.label}
             </div>
           ) : null}
-        </div>
+        </div>}
 
         {/*
           Keyed on the source, so switching to another playlist builds the
@@ -2734,7 +2762,7 @@ export const TrackTable = memo(function TrackTable({
                 tooltips={tooltips}
                 trafficKey={trafficKey}
                 trafficReach={preferences.view.trafficLight}
-                top={item.start - COL_HEADER_H}
+                top={item.start - colHeaderH}
                 selected={row ? selection.ids.has(row.id) : false}
                 played={row ? played.has(row.id) : false}
                 onSelect={handleSelect}

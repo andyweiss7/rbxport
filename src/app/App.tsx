@@ -33,7 +33,7 @@ import type { TrackSearchField } from "@/lib/search";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { droppedFilePaths, getBackend, rememberDroppedFileLocations, subscribeNativeFileDrops } from "@/ipc/client";
 import type {
-  Backend, DeckId, DeckTick, Device, ImportReport, LibraryProblem, LibrarySummary, RowDto, SortColumn, TrackField, TreeNode, ViewSpec,
+  Backend, CatalogInspection, DeckId, DeckTick, Device, DirectExportBinding, ImportReport, LibraryProblem, LibrarySummary, RowDto, SortColumn, TrackField, TreeNode, ViewSpec,
 } from "@/ipc/types";
 import { TREE_ROOT } from "@/ipc/types";
 import { TrackTable, type TrackDrag } from "@/views/browser/TrackTable";
@@ -54,14 +54,14 @@ import { menuBarEnabled, menuBarAction, menuBarTargets, menuBarSide, menuBarStat
 import { hasEditHistory, runEditHistory, setLibraryEditHistory } from "@/lib/editHistory";
 import { transposeKey } from "@/lib/camelot";
 import { stepMasterGain, toggleMute } from "@/lib/volume";
-import { clampWidth, infoBounds, TREE_BOUNDS } from "@/lib/splitter";
+import { clampWidth, fitInfo, fitTree, infoBounds, paletteBounds, sidePanels, subHeightBounds, TREE_BOUNDS } from "@/lib/splitter";
 import { exportSummary } from "@/lib/exportSummary";
 import { prepareDevicePlaylistDrop } from "@/lib/devicePlaylistDrop";
 import { deviceId, devicePath, renamedDevice } from "@/lib/devices";
-import { DEVICE_ASKS, deviceNodeId, deviceParentFor, devicePlaylistsOf, isDeviceLibraryKind, parseDeviceNodeId } from "@/lib/deviceLibrary";
+import { canEditDeviceNode, DEVICE_ASKS, deviceNodeId, deviceParentFor, devicePlaylistsOf, isDeviceLibraryKind, parseDeviceNodeId } from "@/lib/deviceLibrary";
 import { useDeviceLibraries } from "@/store/useDeviceLibraries";
 import { refusal, resolveMenu } from "@/lib/menu";
-import { assignSlot, clearSlot, setBank, toggleSlotList } from "@/lib/palette";
+import { assignSlot, clearSlot, PALETTE_ROW_HEIGHT, resizeLists, reverseSlot, setBank, sortSlot, toggleLists, type PaletteBank, type PaletteSort } from "@/lib/palette";
 import { nextSort, specForNode, type SortState } from "@/lib/viewSpec";
 import {
   DEFAULT_SUB_HEIGHT, DEFAULT_SUB_TREE_WIDTH, DEFAULT_SUB_WIDTH, loadSession, saveSession, SEEDED_NODES, SEEDED_ROWS,
@@ -73,6 +73,7 @@ import { AppCost } from "@/views/topbar/AppCost";
 import { useAudioOutput, useLinkMonitor } from "@/store/useAudioOutput";
 import { useLimiter } from "@/store/useLimiter";
 import { onPreviewError, stopPreview } from "@/store/usePreview";
+import { releaseNotesUrl } from "@/lib/updateChannel";
 import { useUpdater } from "@/store/useUpdater";
 import { UpdateReadyNotice } from "@/views/update/UpdateReadyNotice";
 import { MasterOutputProvider, MasterOutputConnection, useMasterControls, useMasterDisplay } from "@/store/MasterOutput";
@@ -80,7 +81,7 @@ import { asLayout, deckCount, hidesSecondDeck, isFullDeck, type PlayerLayout } f
 import { errorMessage } from "@/lib/errorMessage";
 import { FIELD_LABEL } from "@/views/info/fieldLabel";
 import { SubBrowser } from "@/views/subbrowser/SubBrowser";
-import { PlaylistPalette } from "@/views/palette/PlaylistPalette";
+import { PaletteBar, PlaylistPalette } from "@/views/palette/PlaylistPalette";
 import { RightRail } from "@/views/browser/RightRail";
 import { InfoSlot } from "@/views/info/InfoSlot";
 import { MyTagPanel } from "@/views/browser/MyTagPanel";
@@ -147,6 +148,7 @@ const LogView = lazy(() => import("@/views/log/LogView").then(m => ({ default: m
 const UpdateManager = lazy(() => import("@/views/update/UpdateManager").then(m => ({ default: m.UpdateManager })));
 const Preferences = lazy(() => import("@/views/settings/Preferences").then(m => ({ default: m.Preferences })));
 const SyncManager = lazy(() => import("@/views/sync/SyncManager").then(m => ({ default: m.SyncManager })));
+const PlaylistMigrationDialog = lazy(() => import("@/views/sync/PlaylistMigrationDialog").then(m => ({ default: m.PlaylistMigrationDialog })));
 const SmartPlaylistEditor = lazy(() => import("@/views/tree/SmartPlaylistEditor").then(m => ({ default: m.SmartPlaylistEditor })));
 const prepareMissingFiles = () => import("@/views/library/MissingFileManager").then(m => ({ default: m.MissingFileManager }));
 const MissingFileManager = lazy(prepareMissingFiles);
@@ -235,7 +237,12 @@ function AppBody() {
   // Connected volumes. Asked for, never polled: a 1 Hz scan of every mount
   // point is exactly the kind of idle work the budgets forbid.
   const [devices, setDevices] = useState<readonly Device[]>([]);
-  const [syncing, setSyncing] = useState(false);
+  // Track, playlist, and device-edit writes can overlap. One request
+  // finishing (or being refused) must not re-enable controls for another.
+  const [pendingDeviceWrites, setPendingDeviceWrites] = useState(0);
+  const syncing = pendingDeviceWrites > 0;
+  const [directMigration, setDirectMigration] = useState<{ device: Device; inspection: CatalogInspection; resolve: (catalogRevision: string | null) => void } | null>(null);
+  const reviewingDirectExport = useRef(false);
   const [ejectingDeviceId, setEjectingDeviceId] = useState<string | null>(null);
   const ejectingDeviceRef = useRef(false);
   // Closed by default, which is what browseSetting.xml records for the user's
@@ -257,12 +264,19 @@ function AppBody() {
   // The Playlist Palette: its slots hold playlist ids only, kept in the session.
   const [paletteOpen, setPaletteOpen] = useState(restored.paletteOpen);
   const [palette, setPalette] = useState(restored.palette);
-  const paletteRow = subOpen && subBelow ? 3 : 2;
+  // What the palette's row takes off the browser's height.
+  const [bodyHeight, setBodyHeight] = useState(0);
+  const paletteRoom = paletteBounds(bodyHeight - PALETTE_ROW_HEIGHT - (subOpen && subBelow ? subHeightBounds(0).min : 0));
+  const paletteListHeight = bodyHeight <= 0 ? palette.listHeight : clampWidth(palette.listHeight, paletteRoom);
+  const paletteHeight = !paletteOpen ? 0 : palette.lists ? PALETTE_ROW_HEIGHT + paletteListHeight : PALETTE_ROW_HEIGHT;
+  const resizePaletteLists = useCallback((height: number) => setPalette((p) => resizeLists(p, height)), []);
   const spanRows = paletteOpen || (subOpen && subBelow);
-  const assignPalette = useCallback((slot: number, id: string) => setPalette((p) => assignSlot(p, p.bank, slot, id)), []);
-  const clearPalette = useCallback((slot: number) => setPalette((p) => clearSlot(p, p.bank, slot)), []);
-  const togglePaletteList = useCallback((slot: number) => setPalette((p) => toggleSlotList(p, p.bank, slot)), []);
-  const switchPaletteBank = useCallback((bank: number) => setPalette((p) => setBank(p, bank)), []);
+  const assignPalette = useCallback((slot: number, id: string) => setPalette((p) => assignSlot(p, slot, id)), []);
+  const clearPalette = useCallback((slot: number) => setPalette((p) => clearSlot(p, slot)), []);
+  const sortPalette = useCallback((slot: number, sort: PaletteSort) => setPalette((p) => sortSlot(p, slot, sort)), []);
+  const reversePalette = useCallback((slot: number) => setPalette((p) => reverseSlot(p, slot)), []);
+  const switchPaletteBank = useCallback((bank: PaletteBank) => setPalette((p) => setBank(p, bank)), []);
+  const togglePaletteLists = useCallback(() => setPalette(toggleLists), []);
   // Choosing the below-main orientation also shows the sub-browser, as a
   // toggle for a panel that is not there would otherwise do nothing visible.
   const toggleSubBelow = useCallback(() => {
@@ -609,12 +623,12 @@ function AppBody() {
   }, []);
   // Checks on its own a while after launch when Preferences says so; the
   // menu and Preferences ask by hand.
-  const updater = useUpdater(advancedPrefs.checkUpdates, advancedPrefs.updateFrequency);
+  const updater = useUpdater(advancedPrefs.checkUpdates, advancedPrefs.updateFrequency, advancedPrefs.updateChannel);
   const checkForUpdates = updater.check;
   const openWhatsNew = useCallback(() => {
-    const release = updater.state.phase === "ready" ? `#v${updater.state.ready.version}` : "";
+    const url = releaseNotesUrl(updater.state.phase === "ready" ? updater.state.ready.version : null);
     void getBackend()
-      .then((backend) => backend.openUrl(`https://rbxport.com/whats-new/${release}`))
+      .then((backend) => backend.openUrl(url))
       .catch(() => {});
   }, [updater.state]);
   const [updateNoticeVisible, setUpdateNoticeVisible] = useState(false);
@@ -754,6 +768,17 @@ function AppBody() {
   const [playerError, setPlayerError] = useState<string | null>(null);
   const report = useCallback((text: string) => setNote({ text, failed: false }), []);
   const refuse = useCallback((text: string) => setNote({ text, failed: true }), []);
+  const linkColorPreference = useRef(Promise.resolve());
+  useEffect(() => {
+    let current = true;
+    linkColorPreference.current = linkColorPreference.current.then(async () => {
+      const backend = await getBackend();
+      if (current) await backend.setResetLinkColorsOnExit(viewPrefs.resetLinkColorsOnExit);
+    }).catch((error: unknown) => {
+      if (current) refuse(errorMessage(error));
+    });
+    return () => { current = false; };
+  }, [viewPrefs.resetLinkColorsOnExit, refuse]);
   const changeLayout = useCallback((next: PlayerLayout) => {
     if (hidesSecondDeck(layout, next)) {
       // Pausing in the engine retains deck B's track and position while its
@@ -1000,13 +1025,14 @@ function AppBody() {
           keyDisplay: stickDefaults.keyDisplay,
         },
         stickDefaults.linkKeySort,
+        stickDefaults.exportName ?? undefined,
       ) : await backend.stopLinkExport();
       setLink(status);
       return status;
     } finally {
       setLinkBusy(false);
     }
-  }, [linkInterface, stickDefaults.keyDisplay, stickDefaults.linkKeySort,
+  }, [linkInterface, stickDefaults.exportName, stickDefaults.keyDisplay, stickDefaults.linkKeySort,
     stickDefaults.overviewWaveform, stickDefaults.waveformColor, stickDefaults.waveformPosition]);
   const toggleLink = useCallback(() => {
     void setLinkOn(!link?.on);
@@ -1127,8 +1153,10 @@ function AppBody() {
 
   // What was dragged is what was asked for; what is drawn is what the window
   // allows, so a window that shrinks and grows again gives the width back.
-  const infoBoundsNow = infoBounds(bodyWidth, treeWidth, subOpen && !subBelow);
-  const infoShown = infoWidth === null || bodyWidth <= 0 ? null : clampWidth(infoWidth, infoBoundsNow);
+  const subBeside = subOpen && !subBelow;
+  const treeShown = fitTree(treeWidth, bodyWidth, sidePanels(bodyWidth, subBeside, myTagOpen ? "myTag" : infoOpen ? "info" : null, infoWidth));
+  const infoBoundsNow = infoBounds(bodyWidth, treeShown, subBeside);
+  const infoShown = infoWidth === null || bodyWidth <= 0 ? null : fitInfo(infoWidth, infoBoundsNow);
 
   // Re-clamp when the window changes: a width that fitted a wide window can
   // leave the track list with nothing in a narrow one.
@@ -1136,8 +1164,10 @@ function AppBody() {
     const body = bodyRef.current;
     if (!body || typeof ResizeObserver === "undefined") return;
     setBodyWidth(body.clientWidth);
+    setBodyHeight(body.clientHeight);
     const observer = new ResizeObserver(() => {
       setBodyWidth(body.clientWidth);
+      setBodyHeight(body.clientHeight);
       setTreeWidth((w) => clampWidth(w, bounds()));
     });
     observer.observe(body);
@@ -1148,12 +1178,12 @@ function AppBody() {
 
   const onSplitterDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      dragFrom.current = { x: event.clientX, width: treeWidth };
+      dragFrom.current = { x: event.clientX, width: treeShown };
       // Capture, so the drag survives the pointer leaving the 4px handle.
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
     },
-    [treeWidth],
+    [treeShown],
   );
 
   const onSplitterMove = useCallback(
@@ -2441,6 +2471,15 @@ function AppBody() {
     [write],
   );
 
+  // Tracks of this library only: a stick's ids are its own, and a file the
+  // Explorer lists is not a track yet.
+  const canDropOnTagList = !readOnly && draggedTracks !== null && draggedTracks.sourceKind !== "device" && !hasLooseId(draggedTracks.ids);
+  const addDraggedToTagList = useCallback(() => {
+    const ids = draggedTracks?.ids;
+    setDraggedTracks(null);
+    if (ids) addToTagList(ids);
+  }, [draggedTracks, addToTagList]);
+
   const reloadTag = useCallback(
     (ids: readonly string[]) => {
       if (ids.length === 0) return;
@@ -2469,29 +2508,65 @@ function AppBody() {
     [confirmListRemoval, t, writeNow],
   );
 
+  const reviewDirectExport = useCallback(async (backend: Backend, device: Device, selectedPlaylists: readonly string[] = []): Promise<DirectExportBinding | undefined> => {
+    if (reviewingDirectExport.current) throw new Error(t("A device playlist review is already open."));
+    reviewingDirectExport.current = true;
+    try {
+      const inspection = await backend.inspectDeviceCatalogs(device.path, true, device.volumeId);
+      if (!inspection.migrationRevision || !inspection.migrationConflicts?.length) return undefined;
+      const capture = await backend.playlistTreeSnapshot();
+      const stillSelected = (nodes: readonly TreeNode[]) => selectedPlaylists.every(id => {
+        const sourceId = id.startsWith(HISTORY_EXPORT_PREFIX) ? id.slice(HISTORY_EXPORT_PREFIX.length) : id;
+        return nodes.some(node => node.id === sourceId);
+      });
+      const changed = () => new Error(t("The library changed while this export was waiting."));
+      if (!capture.context || !stillSelected(capture.nodes)) throw changed();
+      const catalogRevision = await new Promise<string | null>(resolve => setDirectMigration({ device, inspection, resolve }));
+      setDirectMigration(null);
+      if (catalogRevision === null) throw Object.assign(new Error(t("Export stopped.")), { kind: "cancelled" });
+      const connected = await backend.listDevices();
+      setDevices(connected);
+      if (!connected.some(current => current.path === device.path && current.volumeId === device.volumeId)) {
+        throw new Error(t("The selected USB device changed. Select it again."));
+      }
+      const snapshot = await backend.playlistTreeSnapshot();
+      if (snapshot.context !== capture.context || !stillSelected(snapshot.nodes)) throw changed();
+      return { volumeId: device.volumeId, libraryContext: capture.context, catalogRevision };
+    } finally {
+      reviewingDirectExport.current = false;
+    }
+  }, [t]);
+
   // Export Track: onto a connected stick, in no playlist.
   const exportTrackTo = useCallback(
     (path: string, ids: readonly string[]) => {
       if (ids.length === 0) return;
       const device = devices.find((d) => d.path === path);
-      const name = device?.name ?? "the device";
-      setSyncing(true);
+      if (!device) {
+        refuse(t("That device is no longer connected."));
+        return;
+      }
+      const tracks = [...ids];
+      const name = device.name;
+      setPendingDeviceWrites((count) => count + 1);
       report(`Writing ${ids.length} track${ids.length === 1 ? "" : "s"} to ${name}…`);
       void (async () => {
         try {
           const backend = await getBackend();
-          const written = await backend.exportTracksToDevice([...ids], path, stickDefaults, compatibilityFormat, xdjR1Support);
+          const binding = await reviewDirectExport(backend, device);
+          const args = binding ? [binding] as const : [] as const;
+          const written = await backend.exportTracksToDevice(tracks, path, stickDefaults, compatibilityFormat, xdjR1Support, ...args);
           report(exportSummary(name, written, t));
           setDevices(await backend.listDevices());
         } catch (e) {
           if (e && typeof e === "object" && "kind" in e && e.kind === "cancelled" || e instanceof Error && e.message === "Export stopped.") report("Export stopped.");
           else refuse(e instanceof Error ? e.message : "That export could not be written.");
         } finally {
-          setSyncing(false);
+          setPendingDeviceWrites((count) => count - 1);
         }
       })();
     },
-    [devices, report, refuse, stickDefaults, compatibilityFormat, xdjR1Support, t],
+    [devices, report, refuse, stickDefaults, compatibilityFormat, xdjR1Support, reviewDirectExport, t],
   );
 
   // Tracks dropped on a stick in the Devices tree: Export Track to it, as
@@ -3001,7 +3076,9 @@ function AppBody() {
     setEjectingDeviceId(node.id);
     try {
       const backend = await getBackend();
-      await backend.ejectDevice(path);
+      const device = devices.find((candidate) => candidate.path === path);
+      if (!device) return;
+      await backend.ejectDevice(path, device.volumeId);
       // Leave the device view before removing the row. This also keeps the
       // disconnect watcher from reporting an intentional eject as a loss.
       setSelectedNode((current) => current?.id === node.id
@@ -3015,7 +3092,7 @@ function AppBody() {
       ejectingDeviceRef.current = false;
       setEjectingDeviceId(null);
     }
-  }, [syncing, exportRunning, tree, report, refuse]);
+  }, [devices, syncing, exportRunning, tree, report, refuse]);
 
   // A stick renamed while the panel is open moves to another mount point on
   // macOS, so the node that was selected names a path that no longer
@@ -3105,42 +3182,81 @@ function AppBody() {
     [deviceLibraries, explorer],
   );
 
-  // A stick's own playlists, edited one library at a time as rekordbox's
-  // Devices tree does. Nothing here touches the collection.
   const deviceBusy = syncing || exportRunning || ejectingDeviceId !== null;
+  useEffect(() => {
+    setSelectedNode((selected) => {
+      const ref = selected && parseDeviceNodeId(selected.id);
+      if (!ref) return selected;
+      const current = deviceLibraries.nodes.find((node) => node.id === selected.id);
+      if (current) return current;
+      // A successful read can confirm deletion. A missing row during a
+      // failed read or a volume change cannot make that decision.
+      if (!deviceLibraries.loadedPaths.has(ref.path)) return selected;
+      const heading = deviceNodeId({ ...ref, role: "playlists", id: "0" });
+      return deviceLibraries.nodes.find((node) => node.id === heading)
+        ?? deviceLibraries.nodes.find((node) => devicePath(node.id) === ref.path)
+        ?? selected;
+    });
+  }, [deviceLibraries.nodes, deviceLibraries.loadedPaths]);
   // `said` is the note once it is done, from how many entries changed.
   const editDevice = useCallback(
     async (node: TreeNode, edit: DevicePlaylistEdit, said: (changed: number) => string) => {
       const ref = parseDeviceNodeId(node.id);
       if (!ref) return;
+      const liveNode = treeNodes.find((candidate) => candidate.id === node.id);
+      if (!liveNode || !canEditDeviceNode(liveNode) || !canEditDeviceNode(node)) {
+        refuse(t("Review the device catalogs before editing its playlists."));
+        return;
+      }
       if (deviceBusy) {
         refuse(t("Wait for the device to finish before changing its playlists."));
         return;
       }
       try {
-        const result = await deviceLibraries.edit(ref.path, ref.format, edit);
+        const result = await deviceLibraries.edit(ref.path, ref.format, edit, node.deviceEditRevision);
         if (result.changed > 0) report(said(result.changed));
+        return result.changed > 0;
       } catch (e) {
-        refuse(e instanceof Error ? e.message : t("The device library could not be changed."));
+        refuse(t(errorMessage(e)));
       }
     },
-    [deviceLibraries, deviceBusy, report, refuse, t],
+    [deviceLibraries, deviceBusy, report, refuse, t, treeNodes],
   );
+  const moveBrowserNode = useCallback((node: TreeNode, parent: string, index: number) => {
+    const source = parseDeviceNodeId(node.id);
+    if (!source) {
+      moveNode(node, parent, index);
+      return;
+    }
+    const target = parseDeviceNodeId(parent);
+    if (!source.logical || !target?.logical || target.path !== source.path || target.format !== source.format) return;
+    void editDevice(node, { kind: "move", id: source.id, parent: target.id, index }, () => t("Moved {name}.", { name: node.name }));
+  }, [editDevice, moveNode, t]);
   const addDraggedToDevice = useEventCallback((node: TreeNode) => {
     const drag = draggedTracks;
     setDraggedTracks(null);
     const ref = parseDeviceNodeId(node.id);
     if (!drag || node.kind !== "devicePlaylist" || !ref) return;
+    if (!canEditDeviceNode(node)) {
+      refuse(t("Review the device catalogs before editing its playlists."));
+      return;
+    }
     if (deviceBusy) {
       refuse(t("Wait for the device to finish before changing its playlists."));
       return;
     }
-    setSyncing(true);
+    setPendingDeviceWrites((count) => count + 1);
     void (async () => {
       try {
+        // Resolve off-screen selections and repeated rows before checking
+        // duplicates or sending any write to the stick.
+        const ids = await (drag.orderedIds ?? drag.ids);
         const backend = await getBackend();
-        if (drag.sourceKind === "folder" && drag.ids.some((id) => id.startsWith("file:"))) {
-          const result = await backend.devicePlaylistAddFiles(ref.path, ref.format, ref.id, drag.ids, { xdjR1Support, keyDisplay: viewPrefs.keyDisplay });
+        if (drag.sourceKind === "folder" && ids.some((id) => id.startsWith("file:"))) {
+          const result = await backend.devicePlaylistAddFiles(ref.path, ref.format, ref.id, ids, {
+            xdjR1Support, keyDisplay: viewPrefs.keyDisplay,
+            ...(node.deviceEditRevision ? { revision: node.deviceEditRevision } : {}),
+          });
           if (result.changed > 0) report(t("Added to {name}.", { name: node.name }));
           await deviceLibraries.refresh(ref.path);
           setDevices(await backend.listDevices());
@@ -3148,18 +3264,28 @@ function AppBody() {
         }
         const edit = drag.sourceKind === "device"
           ? await (async () => {
-            const tracks = [...drag.ids];
+            const tracks = [...ids];
             const held = await backend.devicePlaylistDuplicates(ref.path, ref.format, ref.id, tracks);
             const duplicates = await askDuplicates(held.length, tracks.length, node.name);
             return duplicates === null ? null : { kind: "add" as const, playlist: ref.id, tracks, duplicates };
           })()
           : await prepareDevicePlaylistDrop(
-            backend, ref.path, ref.format, ref.id, drag.ids, stickDefaults, compatibilityFormat,
+            backend, ref.path, ref.format, ref.id, ids, stickDefaults, compatibilityFormat,
             askDuplicates, node.name, xdjR1Support,
+            node.deviceEditRevision ? async (duplicates) => {
+              const revision = node.deviceEditRevision;
+              if (!revision) return;
+              const result = await backend.devicePlaylistAddCollection(ref.path, ref.format, ref.id, ids, {
+                revision, duplicates, compatibilityFormat, xdjR1Support,
+              });
+              if (result.changed > 0) report(t("Added to {name}.", { name: node.name }));
+              await deviceLibraries.refresh(ref.path);
+              setDevices(await backend.listDevices());
+            } : undefined,
           );
         if (edit === null) return;
         if (edit.tracks.length === 0) return;
-        const result = await deviceLibraries.edit(ref.path, ref.format, edit);
+        const result = await deviceLibraries.edit(ref.path, ref.format, edit, node.deviceEditRevision);
         if (result.changed > 0) report(t("Added to {name}.", { name: node.name }));
         // Export Track can add loose files before the playlist edit. Re-read
         // both the volume list and the playlist tree after the full operation.
@@ -3167,7 +3293,7 @@ function AppBody() {
       } catch (error) {
         refuse(error instanceof Error ? t(error.message) : t("The device library could not be changed."));
       } finally {
-        setSyncing(false);
+        setPendingDeviceWrites((count) => count - 1);
       }
     })();
   });
@@ -3196,19 +3322,20 @@ function AppBody() {
       const ref = parseDeviceNodeId(node.id);
       if (!ref) return;
       void (async () => {
-        const ask = node.kind === "deviceFolder" ? DEVICE_ASKS.deleteFolder : DEVICE_ASKS.deletePlaylist;
-        // OK and Cancel, as rekordbox's own box has.
-        if (!(await confirmRemoval(`${t(ask)}\n\n'${node.name}'`))) return;
+        const folder = node.kind === "deviceFolder";
+        const ask = ref.logical
+          ? t(folder ? "Delete {name} and its playlists from this device?" : "Delete {name} from this device?", { name: node.name })
+          : `${t(folder ? DEVICE_ASKS.deleteFolder : DEVICE_ASKS.deletePlaylist)}\n\n'${node.name}'`;
+        if (!(await confirmRemoval(ask))) return;
         // The selection stays in the Devices tree, on the library's
         // Playlists heading, rather than leaving the section.
-        if (selectedNode?.id === node.id) {
+        if (await editDevice(node, { kind: "delete", id: ref.id }, () => t("Deleted {name}.", { name: node.name }))) {
           const heading = deviceNodeId({ ...ref, role: "playlists", id: "0" });
-          setSelectedNode(treeNodes.find((n) => n.id === heading) ?? null);
+          setSelectedNode((current) => current?.id === node.id ? treeNodes.find((n) => n.id === heading) ?? null : current);
         }
-        await editDevice(node, { kind: "delete", id: ref.id }, () => t("Deleted {name}.", { name: node.name }));
       })();
     },
-    [editDevice, selectedNode, treeNodes, t, confirmRemoval],
+    [editDevice, treeNodes, t, confirmRemoval],
   );
   // Import Playlist over a stick's playlist: a playlist at the end of the
   // collection's top level with the stick's entries, as rekordbox's Devices
@@ -3314,44 +3441,54 @@ function AppBody() {
     () => (selectedNode && isDeviceLibraryKind(selectedNode.kind) ? parseDeviceNodeId(selectedNode.id) : null),
     [selectedNode],
   );
+  const canReorderDevice = selectedNode?.kind === "devicePlaylist" && selectedNode.deviceAccess === "editable"
+    && !readOnly && !deviceBusy && sortState.column === "trackNo" && !sortState.descending && query === "" && spec.filter === undefined;
+  const reorderDeviceTracks = useCallback((node: TreeNode, order: readonly string[]) => {
+    const ref = parseDeviceNodeId(node.id);
+    if (!ref?.logical) return;
+    void editDevice(node, { kind: "reorder", playlist: ref.id, tracks: [...order] }, () => t("Reordered {name}.", { name: node.name }));
+  }, [editDevice, t]);
   // A stick's library open in the browser goes with the stick when it is
   // unplugged or ejected; the tree falls back as it does for the stick's row.
   // Only a stick this session has listed can be said to have gone: at
   // startup the list is still empty.
-  const listedSticks = useRef<ReadonlySet<string>>(new Set());
+  const listedSticks = useRef<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
     const before = listedSticks.current;
-    listedSticks.current = new Set(devices.map((device) => device.path));
-    if (selectedDeviceRef && before.has(selectedDeviceRef.path) && !listedSticks.current.has(selectedDeviceRef.path)) {
+    listedSticks.current = new Map(devices.map((device) => [device.path, device.volumeId]));
+    if (selectedDeviceRef && before.has(selectedDeviceRef.path)
+      && before.get(selectedDeviceRef.path) !== listedSticks.current.get(selectedDeviceRef.path)) {
       setSelectedNode(tree.find((item) => item.kind === "allTracks") ?? tree[0] ?? null);
     }
     // Only the device list going is a reason; the selection is what changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [devices]);
-  const deviceMenu = useMemo(() => {
-    if (!selectedNode || !selectedDeviceRef) return undefined;
-    const inPlaylist = selectedNode.kind === "devicePlaylist";
+  const deviceMenuFor = useCallback((node: TreeNode | null) => {
+    const ref = node ? parseDeviceNodeId(node.id) : null;
+    if (!node || !ref) return undefined;
+    const inPlaylist = node.kind === "devicePlaylist";
+    const playlists = devicePlaylistsOf(treeNodes, ref.path, ref.format, !!ref.logical);
     return {
-      playlists: devicePlaylistsOf(treeNodes, selectedDeviceRef.path, selectedDeviceRef.format),
+      playlists,
       inPlaylist,
       // Greyed while the stick is synced, exported or ejected, as the tree's
       // own edits are, rather than refused on the click.
-      busy: deviceBusy,
+      busy: deviceBusy || !canEditDeviceNode(node),
       // A track the playlist already holds is asked about first, as
       // rekordbox's Devices tree asks Add or Skip [OBS 7.2.14, Winrig
       // 2026-10-12, parity/issue-186 `rekordbox-11`]; the same question and
       // Preferences choice as the collection's playlists.
       onAdd: (playlist: string, ids: readonly string[]) => {
-        const target = devicePlaylistsOf(treeNodes, selectedDeviceRef.path, selectedDeviceRef.format).find((p) => p.id === playlist);
+        const target = playlists.find((p) => p.id === playlist);
         const name = target?.name ?? "";
         const tracks = [...ids];
         void (async () => {
           try {
             const backend = await getBackend();
-            const held = await backend.devicePlaylistDuplicates(selectedDeviceRef.path, selectedDeviceRef.format, playlist, tracks);
+            const held = await backend.devicePlaylistDuplicates(ref.path, ref.format, playlist, tracks);
             const duplicates = await askDuplicates(held.length, tracks.length, name);
             if (duplicates === null) return;
-            await editDevice(selectedNode, { kind: "add", playlist, tracks, duplicates }, () => t("Added to {name}.", { name }));
+            await editDevice(node, { kind: "add", playlist, tracks, duplicates }, () => t("Added to {name}.", { name }));
           } catch (error) {
             refuse(error instanceof Error ? error.message : t("The device library could not be changed."));
           }
@@ -3364,17 +3501,28 @@ function AppBody() {
       onRemove: (ids: readonly string[]) => {
         if (!inPlaylist || ids.length === 0) return;
         void (async () => {
-          if (!(await confirmRemoval(t(DEVICE_ASKS.removeTracks)))) return;
-          await editDevice(selectedNode, { kind: "remove", playlist: selectedDeviceRef.id, tracks: [...ids] }, (changed) =>
+          const ask = ref.logical ? t("Remove the selected tracks from this device playlist?") : t(DEVICE_ASKS.removeTracks);
+          if (!(await confirmRemoval(ask))) return;
+          await editDevice(node, { kind: "remove", playlist: ref.id, tracks: [...ids] }, (changed) =>
             changed === 1 ? t("Removed {count} track.", { count: changed }) : t("Removed {count} tracks.", { count: changed }));
         })();
       },
     };
-  }, [selectedNode, selectedDeviceRef, treeNodes, editDevice, deviceBusy, t, confirmRemoval, askDuplicates, refuse]);
+  }, [treeNodes, editDevice, deviceBusy, t, confirmRemoval, askDuplicates, refuse]);
+  const deviceMenu = useMemo(() => deviceMenuFor(selectedNode), [deviceMenuFor, selectedNode]);
   const selectedDevice = useMemo(
     () => devices.find((device) => deviceId(device) === selectedNode?.id) ?? null,
     [devices, selectedNode],
   );
+  const [duplicateDeviceRequest, setDuplicateDeviceRequest] = useState<Device | null>(null);
+  const openDeviceDuplicateReview = useCallback((node: TreeNode) => {
+    if (deviceBusy) return;
+    const device = devices.find((current) => deviceId(current) === node.id);
+    if (!device) return;
+    setSelectedNode(node);
+    setDuplicateDeviceRequest(device);
+  }, [deviceBusy, devices]);
+  const consumeDeviceDuplicateReview = useCallback(() => setDuplicateDeviceRequest(null), []);
 
   /**
    * Writes a playlist to a stick and says how it went, in the note and as
@@ -3382,17 +3530,24 @@ function AppBody() {
    * the device panel and AppleScript's `export`.
    */
   const writeToDevice = useCallback(
-    async (playlistId: string, device: { name: string; path: string }, options: { retainFailure?: boolean } = {}): Promise<string> => {
-      setSyncing(true);
+    async (playlistIds: readonly string[], device: { name: string; path: string }, options: { retainFailure?: boolean; review?: Device } = {}): Promise<string> => {
+      if (!playlistIds.length) return "";
+      setPendingDeviceWrites((count) => count + 1);
       report(t("Writing to {device}…", { device: device.name }));
       let writeCompleted = false;
       try {
         const backend = await getBackend();
-        const written = await backend.exportPlaylist(playlistId, device.path, stickDefaults, deleteUnlistedMusic, compatibilityFormat, xdjR1Support);
-        writeCompleted = true;
-        const said = exportSummary(device.name, written, t);
-        report(said);
-        setDevices(await backend.listDevices());
+        const binding = options.review ? await reviewDirectExport(backend, options.review, playlistIds) : undefined;
+        const args = binding ? [binding] as const : [] as const;
+        let said = "";
+        for (const playlistId of playlistIds) {
+          writeCompleted = false;
+          const written = await backend.exportPlaylist(playlistId, device.path, stickDefaults, deleteUnlistedMusic, compatibilityFormat, xdjR1Support, ...args);
+          writeCompleted = true;
+          said = exportSummary(device.name, written, t);
+          report(said);
+          setDevices(await backend.listDevices());
+        }
         return said;
       } catch (e) {
         const said = e && typeof e === "object" && "kind" in e && e.kind === "cancelled" || e instanceof Error && e.message === "Export stopped."
@@ -3403,17 +3558,17 @@ function AppBody() {
         else refuse(said);
         throw new Error(said, { cause: e });
       } finally {
-        setSyncing(false);
+        setPendingDeviceWrites((count) => count - 1);
       }
     },
-    [report, refuse, stickDefaults, deleteUnlistedMusic, compatibilityFormat, xdjR1Support, t],
+    [report, refuse, stickDefaults, deleteUnlistedMusic, compatibilityFormat, xdjR1Support, reviewDirectExport, t],
   );
 
   const syncToDevice = useCallback(
     async (playlistId: string) => {
       if (!selectedDevice) return;
       // Said in the note already; nothing else to do with it here.
-      await writeToDevice(playlistId, selectedDevice).catch(() => undefined);
+      await writeToDevice([playlistId], selectedDevice, { review: selectedDevice }).catch(() => undefined);
     },
     [selectedDevice, writeToDevice],
   );
@@ -3445,7 +3600,7 @@ function AppBody() {
     },
     export: ({ playlist, device }) => {
       const to = device as { name: string; path: string };
-      return writeToDevice(String(playlist), to);
+      return writeToDevice([String(playlist)], to);
     },
     "library.importFolder": ({ path }) => {
       if (readOnly) throw new Error(refusal(advancedPrefs.protectLibrary));
@@ -3467,6 +3622,11 @@ function AppBody() {
   useEffect(() => {
     void getBackend().then((backend) => backend.mirrorPreferences(prefs.preferences)).catch(() => undefined);
   }, [prefs.preferences]);
+  // Exports draw uncoloured hot cues in this, as rekordbox's do.
+  const hotCueColor = prefs.preferences.view.hotCueColor;
+  useEffect(() => {
+    void getBackend().then((backend) => backend.setHotCueColor(hotCueColor)).catch(() => undefined);
+  }, [hotCueColor]);
 
   const exportPlaylistFile = useCallback((node: TreeNode, format: "m3u8" | "txt") => {
     void (async () => {
@@ -3501,9 +3661,7 @@ function AppBody() {
       ? childrenOf(tree, TREE_ROOT).filter((n) => n.kind === "playlist" || n.kind === "smartPlaylist" || n.kind === "folder").map((n) => n.id)
       : [isHistorySession(tree, node) ? `${HISTORY_EXPORT_PREFIX}${node.id}` : node.id];
     // Said in the note already; nothing else to do with it here.
-    void (async () => {
-      for (const id of ids) await writeToDevice(id, device, { retainFailure: true });
-    })().catch(() => undefined);
+    void writeToDevice(ids, device, { retainFailure: true, review: device }).catch(() => undefined);
   }, [devices, refuse, t, tree, writeToDevice]);
 
   // The top of the current view, kept only to write the next start's opening
@@ -3605,22 +3763,22 @@ function AppBody() {
     onDropFiles: canDropCollectionFiles ? importDroppedFilesTo : undefined,
     onExport: exportPlaylist, exportDevices: menuDevices, onExportFile: exportPlaylistFile, onCreatePlaylist: createPlaylistIn,
     onCreateFolder: createFolderIn, onDeleteNode: deleteNode, onRenameNode: renameNode,
-    onMoveNode: readOnly ? undefined : moveNode, onExpand: expandNode,
+    onMoveNode: readOnly ? undefined : moveBrowserNode, onExpand: expandNode,
     deviceLibraryErrors: deviceLibraries.errors,
-    showCounts: viewPrefs.playlistCounts, onOpenSync: openSyncManager,
+    showCounts: viewPrefs.playlistCounts,
     onCreateSmartPlaylist: createSmartPlaylistIn, onEditSmartPlaylist: editSmartPlaylist,
-    onAddArtwork: addPlaylistArtwork, onAddTracks: (node: TreeNode, folders: boolean) => void addTracksFromMenu(node, folders), onAddToShortcut: addToShortcut, onSortItems: sortItems,
+    onAddArtwork: addPlaylistArtwork, onAddTracks: (node: TreeNode, folders: boolean) => void addTracksFromMenu(node, folders), onAddToShortcut: addToShortcut, onSortItems: sortItems, palette: paletteOpen,
     onDeviceCreate: createOnDevice, onDeviceRename: renameOnDevice,
     onDeviceDelete: deleteOnDevice, onDeviceImport: importFromDevice,
-    onEjectDevice: ejectDevice,
+    onEjectDevice: ejectDevice, onFindDeviceDuplicates: openDeviceDuplicateReview,
     ejectingDeviceId, deviceBusy: syncing || exportRunning || ejectingDeviceId !== null, readOnly,
   }), [
     draggedTracks, addDraggedTo, addDraggedToDevice, exportDraggedTo, readOnly, canDropCollectionFiles, importDroppedFilesTo, importExplorerFolder, exportPlaylist, menuDevices, exportPlaylistFile,
-    createPlaylistIn, createFolderIn, deleteNode, renameNode, moveNode, expandNode, deviceLibraries.errors,
-    viewPrefs.playlistCounts, openSyncManager, createSmartPlaylistIn, editSmartPlaylist,
+    createPlaylistIn, createFolderIn, deleteNode, renameNode, moveBrowserNode, expandNode, deviceLibraries.errors,
+    viewPrefs.playlistCounts, createSmartPlaylistIn, editSmartPlaylist,
     addPlaylistArtwork, addTracksFromMenu, addToShortcut, sortItems, createOnDevice, renameOnDevice, deleteOnDevice,
-    importFromDevice, ejectDevice, ejectingDeviceId, syncing,
-    exportRunning,
+    importFromDevice, ejectDevice, openDeviceDuplicateReview, ejectingDeviceId, syncing,
+    exportRunning, paletteOpen,
   ]);
   const subList = useMemo(() => ({
     loadedTracks, onDragTracks: receiveTrackDrag, onDragError: refuse, players: deckCount(layout), onLoadTrack: loadTrack,
@@ -3813,7 +3971,7 @@ function AppBody() {
         className={styles.body}
         ref={bodyRef}
         style={{
-          ["--tree-w" as string]: `${treeWidth}px`,
+          ["--tree-w" as string]: `${treeShown}px`,
           ...(infoShown === null ? {} : { ["--info-w" as string]: `${infoShown}px` }),
         }}
         data-info={infoOpen || myTagOpen ? "" : undefined}
@@ -3822,7 +3980,33 @@ function AppBody() {
         data-sub-below={subOpen && subBelow ? "" : undefined}
         data-palette={paletteOpen ? "" : undefined}
       >
+        {paletteOpen ? (
+          <>
+            <PlaylistPalette
+              nodes={treeNodes}
+              libraryGeneration={libraryGeneration}
+              state={palette}
+              list={subList}
+              onOpen={setSelectedNode}
+              onAssign={assignPalette}
+              onClear={clearPalette}
+              onSort={sortPalette}
+              onReverse={reversePalette}
+              onDropOnTagList={canDropOnTagList ? addDraggedToTagList : undefined}
+              listHeight={paletteListHeight}
+              onResizeLists={resizePaletteLists}
+            />
+            <PaletteBar
+              state={palette}
+              subBelow={subOpen && subBelow}
+              onToggleSubBelow={toggleSubBelow}
+              onBank={switchPaletteBank}
+              onToggleLists={togglePaletteLists}
+            />
+          </>
+        ) : null}
         <TreeView
+          palette={paletteOpen}
           nodes={treeNodes}
           deviceLibraryErrors={deviceLibraries.errors}
           selectedId={selectedNode?.id ?? null}
@@ -3842,7 +4026,7 @@ function AppBody() {
           onCreateFolder={createFolderIn}
           onDeleteNode={deleteNode}
           onRenameNode={renameNode}
-          onMoveNode={readOnly ? undefined : moveNode}
+          onMoveNode={readOnly ? undefined : moveBrowserNode}
           readOnly={readOnly}
           onExpand={expandNode}
           initialExpansion={restored.treeExpansion}
@@ -3859,6 +4043,7 @@ function AppBody() {
           onOpenShortcut={openShortcut}
           onDeleteShortcut={deleteShortcut}
           onEjectDevice={ejectDevice}
+          onFindDeviceDuplicates={openDeviceDuplicateReview}
           ejectingDeviceId={ejectingDeviceId}
           deviceBusy={deviceBusy}
           onDeviceCreate={createOnDevice}
@@ -3874,7 +4059,7 @@ function AppBody() {
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize the library tree"
-          aria-valuenow={treeWidth}
+          aria-valuenow={treeShown}
         />
         {selectedDevice ? (
           <Suspense fallback={<div aria-hidden />}><DevicePanel
@@ -3883,7 +4068,9 @@ function AppBody() {
             onSync={syncToDevice}
             onRefresh={refreshDevices}
             onError={refuse}
-            busy={syncing}
+            busy={deviceBusy}
+            duplicateReviewRequest={duplicateDeviceRequest?.volumeId === selectedDevice.volumeId && duplicateDeviceRequest.path === selectedDevice.path
+              ? consumeDeviceDuplicateReview : undefined}
           /></Suspense>
         ) : (
         <TrackTable
@@ -3943,7 +4130,7 @@ function AppBody() {
           onRenameColors={renameColors}
           // The sub-browser's list is left out on purpose: it has a source and
           // a sort of its own, which this gate does not describe.
-          onReorder={canReorder ? reorderPlaylistTracks : undefined}
+          onReorder={canReorderDevice && selectedNode ? (order) => reorderDeviceTracks(selectedNode, order) : canReorder ? reorderPlaylistTracks : undefined}
           // An intelligent playlist's order is its rule's, not a track number.
           onRenumber={selectedNode?.kind === "playlist" ? reorderPlaylistTracks : undefined}
           onEditField={editTrackField}
@@ -3982,6 +4169,7 @@ function AppBody() {
             treeWidth={subTreeWidth}
             layout={subLayout}
             height={subHeight}
+            reserved={paletteHeight}
             onHeightChange={setSubHeight}
             onWidthChange={setSubWidth}
             onTreeWidthChange={setSubTreeWidth}
@@ -3990,21 +4178,11 @@ function AppBody() {
             // load decks and take edits the same way.
             tree={subTree}
             list={subList}
+            deviceRevision={deviceLibraries.revision}
+            deviceMenuFor={deviceMenuFor}
+            onReorderDevice={reorderDeviceTracks}
             artworkMode={subArtworkMode}
             onArtworkMode={setSubArtworkMode}
-          />
-        ) : null}
-        {paletteOpen ? (
-          <PlaylistPalette
-            nodes={treeNodes}
-            libraryGeneration={libraryGeneration}
-            state={palette}
-            list={subList}
-            row={paletteRow}
-            onAssign={assignPalette}
-            onClear={clearPalette}
-            onToggleList={togglePaletteList}
-            onBank={switchPaletteBank}
           />
         ) : null}
         {infoOpen ? (
@@ -4046,8 +4224,6 @@ function AppBody() {
           onToggleInfo={() => { setInfoOpen((open) => !open); setMyTagOpen(false); }}
           subOpen={subOpen}
           onToggleSub={() => setSubOpen((open) => !open)}
-          subBelow={subBelow}
-          onToggleSubBelow={toggleSubBelow}
           paletteOpen={paletteOpen}
           onTogglePalette={() => setPaletteOpen((open) => !open)}
         />
@@ -4057,6 +4233,7 @@ function AppBody() {
       {updater.open ? (
         <UpdateManager
           state={updater.state}
+          channel={advancedPrefs.updateChannel}
           onCheck={() => updater.check(true)}
           onRetry={updater.retry}
           onRestart={updater.restart}
@@ -4132,6 +4309,9 @@ function AppBody() {
       {/* Before Preferences, so the import preferences it opens are drawn over it. */}
       {syncOpen ? (
         <SyncManager onClose={() => setSyncOpen(false)} onSynced={refreshDevices} onOpenPreferences={setSettingsOpen} onOpenMissingFiles={showMissingFiles} />
+      ) : null}
+      {directMigration ? (
+        <PlaylistMigrationDialog device={directMigration.device} inspection={directMigration.inspection} onChoose={directMigration.resolve} />
       ) : null}
       {settingsOpen !== null ? (
         <ConnectedPreferences
