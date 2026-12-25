@@ -260,7 +260,8 @@ test("Backspace while editing a cell edits the text, not the list", async ({ pag
   await open(page);
   await collection(page).click();
   await selectThree(page);
-  await page.locator('[role="gridcell"][data-col="comment"]').nth(3).dblclick();
+  // A click on a selected row's cell edits it; a double click loads the track.
+  await page.locator('[role="gridcell"][data-col="comment"]').nth(3).click();
   const field = page.getByRole("textbox", { name: "Comment" });
   await field.fill("ab");
   await field.press("Backspace");
