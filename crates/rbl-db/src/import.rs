@@ -426,7 +426,7 @@ pub fn read_tags(path: &Path) -> Result<TrackTags, ImportError> {
             tag.get_strings(&ItemKey::ReleaseDate).chain(custom)
         })
     };
-    tags.release_date = release_dates().find_map(|value| {
+    let whole_date = |value: &str| {
         let date = value.trim().split('T').next()?;
         match date.as_bytes() {
             [b'0'..=b'9', b'0'..=b'9', b'0'..=b'9', b'0'..=b'9', b'-',
@@ -435,6 +435,11 @@ pub fn read_tags(path: &Path) -> Result<TrackTags, ImportError> {
             }
             _ => None,
         }
+    };
+    // Many shops write the release date as the recording date alone (TDRC,
+    // DATE): without a release date of its own, a whole one there is it.
+    tags.release_date = release_dates().find_map(whole_date).or_else(|| {
+        numbers_from.iter().find_map(|tag| tag.get_string(&ItemKey::RecordingDate).and_then(whole_date))
     });
     tags.year = numbers_from
         .iter()
@@ -850,6 +855,8 @@ mod tests {
         assert_eq!((tags.title.as_str(), tags.artist.as_str()), ("Title", "Artist"));
         assert_eq!(tags.label, "Label");
         assert_eq!((tags.year, tags.track_no), (2021, 3));
+        // No release date of its own: the whole recording date stands in.
+        assert_eq!(tags.release_date.as_deref(), Some("2021-05-01"));
 
         let untagged = dir.path().join("No Tags.mp3");
         write_mp3(&untagged);
