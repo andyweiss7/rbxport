@@ -1899,14 +1899,6 @@ fn parse_legacy_cue(record: &[u8], sidecar: &[u8]) -> Option<PlayerCue> {
     })
 }
 
-/// Whether a release date is a whole `YYYY-MM-DD`.
-fn is_whole_date(date: &str) -> bool {
-    date.len() == 10
-        && date.bytes().enumerate().all(|(at, byte)| {
-            if matches!(at, 4 | 7) { byte == b'-' } else { byte.is_ascii_digit() }
-        })
-}
-
 /// The sixteen metadata rows in the order negotiated for the player family.
 fn metadata_rows(t: &TrackDetails, played: bool, tagged: bool, legacy: bool) -> Vec<Item> {
     let title = Item::track(
@@ -1924,15 +1916,10 @@ fn metadata_rows(t: &TrackDetails, played: bool, tagged: bool, legacy: bool) -> 
     let genre = Item::line(0, t.genre_id, &t.genre, item_type::GENRE);
     let date_added = Item::line(1, t.row.id, &t.date_added, item_type::DATE_ADDED);
     let comment = Item::line(0, t.row.id, &t.comment, item_type::COMMENT);
-    // A whole release date goes as the row's text with no number, as for a
-    // track rekordbox imported, whose year is 0 beside its release date
-    // [OBS, a user's library]: a reader that finds a number shows the year
-    // alone. Without a whole date the row is the year's number.
-    let year = if is_whole_date(&t.release_date) {
-        Item::line(0, 0, &t.release_date, item_type::YEAR)
-    } else {
-        Item::line(0, t.year, "", item_type::YEAR)
-    };
+    // The year as a number, as a player shows it; the release date, when
+    // the library has one, as its text, so what reads the metadata over
+    // the link gets the whole date the stick's export carries.
+    let year = Item::line(0, t.year, &t.release_date, item_type::YEAR);
     let bitrate = Item::line(0, t.bit_rate_kbps, "", item_type::BIT_RATE);
     let label = Item::line(0, t.label_id, &t.label, item_type::LABEL);
     let original_artist = Item::line(0, 0, &t.original_artist, item_type::ORIGINAL_ARTIST);
@@ -2058,19 +2045,15 @@ mod track_info_tests {
     }
 
     #[test]
-    fn the_year_row_is_a_whole_release_date_or_else_the_year() {
-        let row = |year: u32, date: &str, legacy: bool| {
-            let t = TrackDetails { year, release_date: date.into(), ..TrackDetails::default() };
-            let rows = metadata_rows(&t, false, false, legacy);
-            let row = rows.iter().find(|r| r.item_type == item_type::YEAR).unwrap();
-            (row.id, row.text.clone())
-        };
+    fn the_year_row_carries_the_release_date_as_its_text() {
         for legacy in [false, true] {
-            assert_eq!(row(2027, "2027-01-08", legacy), (0, "2027-01-08".into()));
-            assert_eq!(row(0, "2022-08-15", legacy), (0, "2022-08-15".into()));
-            for part in ["", "2027", "2027-01", "2027/01/08"] {
-                assert_eq!(row(2027, part, legacy), (2027, String::new()), "{part}");
-            }
+            let t = TrackDetails { year: 2027, release_date: "2027-01-08".into(), ..TrackDetails::default() };
+            let rows = metadata_rows(&t, false, false, legacy);
+            let year = rows.iter().find(|r| r.item_type == item_type::YEAR).unwrap();
+            assert_eq!((year.id, year.text.as_str()), (2027, "2027-01-08"));
+            let none = metadata_rows(&TrackDetails { year: 2027, ..TrackDetails::default() }, false, false, legacy);
+            let year = none.iter().find(|r| r.item_type == item_type::YEAR).unwrap();
+            assert_eq!((year.id, year.text.as_str()), (2027, ""));
         }
     }
 }
