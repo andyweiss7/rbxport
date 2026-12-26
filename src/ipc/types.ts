@@ -137,7 +137,7 @@ export interface ViewSpec {
 export type MatchColumn = "key" | "bpm" | "comment" | "releaseDate" | "dateAdded";
 
 export interface MatchSpec {
-  /** In the order they were clicked, with Key or BPM among them; the first counts most. */
+  /** Key or BPM is among them. The first counts most, and is the last one clicked. */
   columns: MatchColumn[];
   /** The track the list is matched to. */
   trackId: string;

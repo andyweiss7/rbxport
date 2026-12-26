@@ -271,8 +271,8 @@ pub struct ViewSpecDto {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchSortDto {
-    /// `key`, `bpm`, `comment`, `releaseDate` and `dateAdded`, in the
-    /// order they were clicked, which is the order they count in.
+    /// `key`, `bpm`, `comment`, `releaseDate` and `dateAdded`, the
+    /// one that counts most first.
     pub columns: Vec<String>,
     pub track_id: String,
     /// The key the deck sounds in, when a deck here plays the track. Absent

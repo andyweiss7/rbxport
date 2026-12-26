@@ -123,22 +123,24 @@ export function followMaster(current: SortState, players: readonly LinkPlayer[],
  * A click on a heading, with the match order: a second one of Key, BPM and
  * the date headings (Comments among them, which is where the release date is
  * often written) combines with the first against the loaded track, and more
- * join them, each counting less than those clicked before it. A click on a
- * combined heading goes back to its plain sort, or, when another track has
- * been loaded on the deck here since, matches that one first.
+ * join them. The last one clicked counts most, as sorting by one column and
+ * then another does. A click on a combined heading takes it out; once
+ * nothing is left to combine, the list has the plain sort of what is left.
  */
 export function nextMatchSort(current: SortState, column: SortColumn, reference: MatchReference | null): SortState {
-  const match = current.match;
-  if (!isMatchColumn(column) || reference === null) return nextSort(current, column);
-  if (match) {
-    if (!match.columns.includes(column)) return { ...current, match: { columns: [...match.columns, column], ...reference } };
-    if (match.trackId !== reference.trackId) return { ...current, match: { columns: match.columns, ...reference } };
-    return nextSort(current, column);
+  if (!isMatchColumn(column)) return nextSort(current, column);
+  const before = current.match?.columns
+    ?? (!current.summary && isMatchColumn(current.column) && current.column !== column ? [current.column] : []);
+  const columns = before.includes(column) ? before.filter((one) => one !== column) : [column, ...before];
+  // The track matched so far stands when none is loaded now.
+  const against = reference ?? current.match;
+  if (against && columns.length > 1 && columns.some((one) => one === "key" || one === "bpm")) {
+    return { column: columns[0] ?? column, descending: false, match: { ...against, columns } };
   }
-  if (current.summary || current.column === column || !isMatchColumn(current.column)) return nextSort(current, column);
-  // Two dates and nothing to match: only a sort.
-  if (![column, current.column].some((one) => one === "key" || one === "bpm")) return nextSort(current, column);
-  return { column: current.column, descending: false, match: { columns: [current.column, column], ...reference } };
+  const left = columns[0];
+  // The match order had the newest first, so its dates stay that way round.
+  if (current.match && left !== undefined) return { column: left, descending: left !== "key" && left !== "bpm" };
+  return nextSort(current, column);
 }
 
 /**

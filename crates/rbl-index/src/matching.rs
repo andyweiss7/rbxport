@@ -2,8 +2,8 @@
 //!
 //! Not one of rekordbox's sorts. The Key and BPM headings are combined with
 //! each other or with a date heading, against the track on the player: the tracks
-//! that go with it come first, and the order the headings were clicked in
-//! decides among them. Nothing is left out of the list.
+//! that go with it come first, and the order of the headings decides
+//! among them. Nothing is left out of the list.
 
 use std::cmp::Reverse;
 

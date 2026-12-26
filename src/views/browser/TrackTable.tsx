@@ -907,8 +907,6 @@ export interface TrackTableProps {
   onOpenPlaylist?: (playlist: string | null, kind?: "history") => boolean;
   spec: ViewSpec;
   onSortChange: (column: SortColumn, summary?: boolean) => void;
-  /** The track a match order would go by now; the headings' tooltip says when it is no longer the one they used. */
-  matchTrackId?: string | null;
   summarySort?: boolean;
   /**
    * `picked`: the tracks were picked in this list since it was opened, so the
@@ -1205,7 +1203,7 @@ const SUMMARY_SORT_CHOICES = [
 ] as const;
 
 export const TrackTable = memo(function TrackTable({
-  loadedTracks = [], deckTrackIds = NO_DECKS, onShowCollection, onOpenPlaylist, spec, onSortChange, matchTrackId = null, summarySort = false, onSelectionChange, onTotalsChange, title, query, onQueryChange, searchRef, searchField = "all", onSearchFieldChange,
+  loadedTracks = [], deckTrackIds = NO_DECKS, onShowCollection, onOpenPlaylist, spec, onSortChange, summarySort = false, onSelectionChange, onTotalsChange, title, query, onQueryChange, searchRef, searchField = "all", onSearchFieldChange,
   columns: layoutColumns, onColumnMove, onColumnResize, onColumnToggle, onColumnAutoSize,
   onColumnAutoSizeAll, onFocusedRow, onDragTracks, dragging = false, onDropTracks, onDropFiles, onAddFiles, onDragError, onRate, onComment, onReorder, onRenumber, subBrowser = false, headless = false, onEditField, onEditColor, onRenameColors, onEditBlocked, clicksOnlySelect, seed, onFirstRows,
   libraryGeneration, pendingEdits, pendingRows = 0, onSelectedTracks, onAnalyse,
@@ -2437,8 +2435,6 @@ export const TrackTable = memo(function TrackTable({
   const summaryOwnsVisibleSort = summarySort && summaryChoice !== undefined && columns.some(col => col.key === "summary");
   const ownsSort = useCallback((col: Column) => summaryOwnsVisibleSort ? col.key === "summary" : col.sortable && col.key === logicalSort, [summaryOwnsVisibleSort, logicalSort]);
   const matching = spec.match;
-  // Another track has been loaded since the list was matched.
-  const matchStale = matching !== undefined && matchTrackId !== null && matchTrackId !== matching.trackId;
   const matches = useCallback((col: Column) => matching?.columns.some((key) => key === col.key) ?? false, [matching]);
   const sortIndicator = useCallback(
     (col: Column) =>
@@ -2474,7 +2470,7 @@ export const TrackTable = memo(function TrackTable({
           data-sorted={(!matching && ownsSort(col)) || undefined}
           data-match={matches(col) ? (matching?.columns.findIndex((key) => key === col.key) ?? 0) + 1 : undefined}
           title={matching && matches(col)
-            ? translate(matchStale ? "Matched to {title}. Click to match the track loaded now." : "Matched to {title}. Click to sort normally.").replace("{title}", () => matching.title)
+            ? translate("Matched to {title}. Click to take this column out.").replace("{title}", () => matching.title)
             : undefined}
           data-dragging={dragKey === col.key || undefined}
           onMouseDown={(e) => {
@@ -2535,7 +2531,7 @@ export const TrackTable = memo(function TrackTable({
           />}
         </div>
       )),
-    [columns, matching, matches, matchStale, ownsSort, onSortChange, sortIndicator, dragKey, summarySort, summaryChoice, translate, summarySource, artworkMode],
+    [columns, matching, matches, ownsSort, onSortChange, sortIndicator, dragKey, summarySort, summaryChoice, translate, summarySource, artworkMode],
   );
 
   return (

@@ -121,35 +121,37 @@ describe("the match order", () => {
     playing: false, master: false, sync: false, cued: false, linkCue: false, mounted: true, ...on,
   });
 
-  it("combines a second heading with the first, then a third", () => {
+  it("combines headings, the last one clicked counting most", () => {
     expect(byKey).toEqual({ column: "key", descending: false });
-    const pair = nextMatchSort(byKey, "releaseDate", one);
-    expect(pair).toEqual({ column: "key", descending: false, match: { columns: ["key", "releaseDate"], ...one } });
-    expect(nextMatchSort(pair, "bpm", one).match?.columns).toEqual(["key", "releaseDate", "bpm"]);
+    const pair = nextMatchSort(byKey, "bpm", one);
+    expect(pair).toEqual({ column: "bpm", descending: false, match: { columns: ["bpm", "key"], ...one } });
+    expect(nextMatchSort(pair, "comment", one).match?.columns).toEqual(["comment", "bpm", "key"]);
+  });
+
+  it("takes a heading out on another click, and keeps the rest", () => {
+    const three = nextMatchSort(nextMatchSort(byKey, "bpm", one), "comment", one);
+    const two = nextMatchSort(three, "bpm", one);
+    expect(two).toEqual({ column: "comment", descending: false, match: { columns: ["comment", "key"], ...one } });
+    expect(nextMatchSort(two, "bpm", one).match?.columns).toEqual(["bpm", "comment", "key"]);
+    // One left is that heading's plain sort, a date still newest first.
+    expect(nextMatchSort(two, "comment", one)).toEqual({ column: "key", descending: false });
+    expect(nextMatchSort(two, "key", one)).toEqual({ column: "comment", descending: true });
+    expect(nextMatchSort(nextMatchSort(two, "key", one), "key", one).match?.columns).toEqual(["key", "comment"]);
+    expect(nextMatchSort(two, "title", one)).toEqual({ column: "title", descending: false });
+  });
+
+  it("goes by the track loaded now, or the one it had when none is", () => {
+    const three = nextMatchSort(nextMatchSort(byKey, "bpm", one), "comment", one);
+    expect(nextMatchSort(three, "bpm", two).match).toEqual({ columns: ["comment", "key"], ...two });
+    expect(nextMatchSort(three, "bpm", null).match).toEqual({ columns: ["comment", "key"], ...one });
   });
 
   it("takes Comments and Date Added as dates, which need a key or a BPM beside them", () => {
     const byComment = nextMatchSort(NO_SORT, "comment", one);
     expect(nextMatchSort(byComment, "dateAdded", one)).toEqual({ column: "dateAdded", descending: false });
-    const pair = nextMatchSort(byComment, "key", one);
-    expect(pair.match?.columns).toEqual(["comment", "key"]);
-    expect(nextMatchSort(nextMatchSort(pair, "dateAdded", one), "bpm", one).match?.columns).toEqual(["comment", "key", "dateAdded", "bpm"]);
-  });
-
-  it("goes back to the heading's plain sort on another click", () => {
-    const pair = nextMatchSort(byKey, "releaseDate", one);
-    const plain = nextMatchSort(pair, "releaseDate", one);
-    expect(plain).toEqual({ column: "releaseDate", descending: false });
-    expect(nextMatchSort(plain, "releaseDate", one)).toEqual({ column: "releaseDate", descending: true });
-    expect(nextMatchSort(pair, "title", one)).toEqual({ column: "title", descending: false });
-    expect(nextMatchSort(pair, "key", null)).toEqual({ column: "key", descending: false });
-  });
-
-  it("matches the track loaded since before it lets go", () => {
-    const pair = nextMatchSort(byKey, "bpm", one);
-    const moved = nextMatchSort(pair, "key", two);
-    expect(moved.match).toEqual({ columns: ["key", "bpm"], ...two });
-    expect(nextMatchSort(moved, "key", two).match).toBeUndefined();
+    const three = nextMatchSort(nextMatchSort(byComment, "key", one), "dateAdded", one);
+    expect(three.match?.columns).toEqual(["dateAdded", "key", "comment"]);
+    expect(nextMatchSort(three, "key", one)).toEqual({ column: "dateAdded", descending: true });
   });
 
   it("sorts plainly with no track loaded, and beside any other heading", () => {
@@ -173,7 +175,7 @@ describe("the match order", () => {
   it("follows MASTER from one CDJ to the other, and nothing else", () => {
     const pair = nextMatchSort(byKey, "comment", one);
     const moved = followMaster(pair, [cdj(2, "1"), cdj(3, "2", { master: true })], "related2");
-    expect(moved.match).toEqual({ columns: ["key", "comment"], trackId: "2", title: "T2", reach: "related2" });
+    expect(moved.match).toEqual({ columns: ["comment", "key"], trackId: "2", title: "T2", reach: "related2" });
     // The same track, a master with none of ours, one only playing, no match order.
     expect(followMaster(pair, [cdj(2, "1", { master: true })], "related3")).toBe(pair);
     expect(followMaster(pair, [cdj(2, null, { master: true }), cdj(3, "2", { playing: true })], "related3")).toBe(pair);

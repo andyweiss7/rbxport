@@ -4093,7 +4093,6 @@ function AppBody() {
           onShowCollection={showCollection}
           onOpenPlaylist={openContainingPlaylist}
           onSortChange={handleSort}
-          matchTrackId={matchTo?.trackId ?? null}
           summarySort={sortState.summary === true}
           onSelectionChange={changeSelectedCount}
           onTotalsChange={setListTotals}
