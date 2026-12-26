@@ -357,6 +357,19 @@
    [OBS static]. The rating, colour and attribute columns are drawn by their
    own painters and keep their colours; a lit Traffic Light key keeps its
    black. */
+/* The master CDJ's track: a light red wash and a hairline, quieter than the
+   frame of its deck in the strip below, and a bar at the left edge. Over the
+   cells, as the waveform and the artwork would cover the row's own ground. */
+.row[data-master]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: color-mix(in srgb, var(--c-playhead-armed) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c-playhead-armed) 45%, transparent);
+  border-left: 3px solid var(--c-playhead-armed);
+  pointer-events: none;
+}
 .row[data-played] .cell { color: var(--c-played); }
 .row[data-played] .cell[data-lit] { color: var(--c-black); }
 

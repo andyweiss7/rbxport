@@ -62,7 +62,7 @@ import { canEditDeviceNode, DEVICE_ASKS, deviceNodeId, deviceParentFor, devicePl
 import { useDeviceLibraries } from "@/store/useDeviceLibraries";
 import { refusal, resolveMenu } from "@/lib/menu";
 import { assignSlot, clearSlot, PALETTE_ROW_HEIGHT, resizeLists, reverseSlot, setBank, sortSlot, toggleLists, type PaletteBank, type PaletteSort } from "@/lib/palette";
-import { followMaster, matchReference, nextMatchSort, nextSort, specForNode, type SortState } from "@/lib/viewSpec";
+import { followMaster, masterTrack, matchReference, nextMatchSort, nextSort, specForNode, type SortState } from "@/lib/viewSpec";
 import {
   DEFAULT_SUB_HEIGHT, DEFAULT_SUB_TREE_WIDTH, DEFAULT_SUB_WIDTH, loadSession, saveSession, SEEDED_NODES, SEEDED_ROWS,
   type TrafficLightSource,
@@ -1127,6 +1127,8 @@ function AppBody() {
   useEffect(() => {
     if (linkPlayers) setSortState((s) => followMaster(s, linkPlayers, viewPrefs.trafficLight));
   }, [linkPlayers, viewPrefs.trafficLight]);
+  // Framed in every list: where the set is.
+  const cdjMasterTrackId = linkPlayers ? masterTrack(linkPlayers)?.id ?? null : null;
   const handleSort = useEventCallback((column: SortColumn, summary = false) => {
     setSortState((s) => summary ? nextSort(s, column, true) : nextMatchSort(s, column, matchTo));
   });
@@ -3798,7 +3800,7 @@ function AppBody() {
     onAnalysisLock: analysisLock, onAddToPlaylist: addToPlaylist, onAddToTagList: addToTagList,
     onRemoveFromTagList: removeFromTagList, onReloadTag: reloadTag, onExportTrack: exportTrackTo,
     playlists: menuPlaylists, devices: menuDevices, onEditField: editTrackField,
-    onEditBlocked: explainTrackLock, clicksOnlySelect: linkOn, onFocusedRow: openInDeckA,
+    onEditBlocked: explainTrackLock, clicksOnlySelect: linkOn, masterTrackId: cdjMasterTrackId, onFocusedRow: openInDeckA,
     onSelectedRow: setSelectedRow, onSelectedTracks: reportSubSelection, pendingEdits, readOnly,
     dragging: draggedTracks !== null,
     onDropTracks: addDraggedTo, onRemoveTracksFromPlaylist: removeTracksFromPlaylist,
@@ -3808,7 +3810,7 @@ function AppBody() {
     loadedTracks, receiveTrackDrag, layout, loadTrack, openInDeckA, showInformation, revealTrack, rateTrack, commentTrack, editTrackColor, renameColors, resetPlayCount,
     convertMemoryCues, removeFromCollection, importToCollection, autoRelocate, relocate, analysisLock, addToPlaylist,
     addToTagList, removeFromTagList, reloadTag, exportTrackTo, menuPlaylists, menuDevices,
-    editTrackField, readOnly, explainTrackLock, linkOn, pendingEdits, draggedTracks, addDraggedTo,
+    editTrackField, readOnly, explainTrackLock, linkOn, cdjMasterTrackId, pendingEdits, draggedTracks, addDraggedTo,
     removeTracksFromPlaylist, removeTracksFromHistory, reorderPlaylist, importDroppedFilesTo,
     analyseTracks, refuse, reportSubSelection,
   ]);
@@ -4093,6 +4095,7 @@ function AppBody() {
           onShowCollection={showCollection}
           onOpenPlaylist={openContainingPlaylist}
           onSortChange={handleSort}
+          masterTrackId={cdjMasterTrackId}
           summarySort={sortState.summary === true}
           onSelectionChange={changeSelectedCount}
           onTotalsChange={setListTotals}

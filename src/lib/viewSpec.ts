@@ -107,6 +107,11 @@ export function matchReference(players: readonly LinkPlayer[], deck: MatchRefere
   return loaded ? { trackId: loaded.id, title: loaded.title, reach } : deck;
 }
 
+/** The track of ours on the CDJ that holds MASTER, if one does. */
+export function masterTrack(players: readonly LinkPlayer[]): LinkPlayer["loaded"] {
+  return players.find((player) => player.kind === "player" && player.master && player.loaded !== null)?.loaded ?? null;
+}
+
 /**
  * The match order moved to the track on the master CDJ, as MASTER passes from
  * one player to the other. The deck here does not move it: a track tried out
@@ -114,7 +119,7 @@ export function matchReference(players: readonly LinkPlayer[], deck: MatchRefere
  * through would jump about in it.
  */
 export function followMaster(current: SortState, players: readonly LinkPlayer[], reach: TrafficLightReach): SortState {
-  const loaded = players.find((player) => player.kind === "player" && player.master && player.loaded !== null)?.loaded;
+  const loaded = masterTrack(players);
   if (!current.match || !loaded || loaded.id === current.match.trackId) return current;
   return { ...current, match: { columns: current.match.columns, trackId: loaded.id, title: loaded.title, reach } };
 }

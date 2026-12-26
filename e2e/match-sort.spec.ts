@@ -67,6 +67,11 @@ test("the matched list follows MASTER from one CDJ to the other by itself", asyn
   await heading(page, "BPM").click();
   await expect(heading(page, "Key")).toHaveAttribute("title", /First/);
   await expect.poll(top).toBe("Am");
+  const framed = page.getByTestId("track-scroll").locator('[role="row"][data-master]');
+  await expect(framed).toHaveCount(1);
+  await expect(framed.locator('[data-col="key"]')).toHaveText(/^\s*Am\s*$/);
+  // Over every cell, the waveform's and the artwork's included.
+  expect(await framed.evaluate((row) => getComputedStyle(row, "::before").borderTopStyle)).toBe("solid");
 
   // The app reads the status again on focus; a real one also pushes it.
   await page.evaluate(() => {
@@ -75,6 +80,8 @@ test("the matched list follows MASTER from one CDJ to the other by itself", asyn
   });
   await expect(heading(page, "Key")).toHaveAttribute("title", /Second/);
   await expect.poll(top).toBe("Ebm");
+  await expect(framed).toHaveCount(1);
+  await expect(framed.locator('[data-col="key"]')).toHaveText(/^\s*Ebm\s*$/);
   await expect(heading(page, "Key")).toHaveAttribute("data-match", "2");
   await expect(heading(page, "BPM")).toHaveAttribute("data-match", "1");
 });

@@ -427,7 +427,7 @@ const EditableCell = memo(function EditableCell({
 });
 
 const TrackRow = memo(function TrackRow({
-  row, top, selected, played, loaded, onSelect, onOpen, onDragStart, onDragEnd, index, columns, onRate,
+  row, top, selected, played, master, loaded, onSelect, onOpen, onDragStart, onDragEnd, index, columns, onRate,
   onComment, onEditField, onEditColor, onColorMenu, onEditBlocked, clicksOnlySelect, onMenu, keyDisplay, keyChoices, onOpenKeys, previewCues, clickToEdit, tooltips, trafficKey, trafficReach,
   reorderable, isLocalDrag, dropEdge, onReorderOver, onReorderDrop, startupCache, previewHeight, colorNames,
 }: {
@@ -444,6 +444,8 @@ const TrackRow = memo(function TrackRow({
   selected: boolean;
   /** Played (#540): the row's text is drawn in rekordbox's played green. */
   played: boolean;
+  /** On the CDJ that holds MASTER: the row is framed in red. */
+  master: boolean;
   loaded: boolean;
   index: number;
   columns: readonly ColumnSpec[];
@@ -558,6 +560,7 @@ const TrackRow = memo(function TrackRow({
       className={styles.row}
       data-selected={selected || undefined}
       data-played={played || undefined}
+      data-master={master || undefined}
       data-even={index % 2 === 1 || undefined}
       style={{ transform: `translate3d(0, ${top}px, 0)` }}
       onMouseDown={(e) => {
@@ -907,6 +910,8 @@ export interface TrackTableProps {
   onOpenPlaylist?: (playlist: string | null, kind?: "history") => boolean;
   spec: ViewSpec;
   onSortChange: (column: SortColumn, summary?: boolean) => void;
+  /** The track on the CDJ that holds MASTER, framed wherever it is listed. */
+  masterTrackId?: string | null;
   summarySort?: boolean;
   /**
    * `picked`: the tracks were picked in this list since it was opened, so the
@@ -1203,7 +1208,7 @@ const SUMMARY_SORT_CHOICES = [
 ] as const;
 
 export const TrackTable = memo(function TrackTable({
-  loadedTracks = [], deckTrackIds = NO_DECKS, onShowCollection, onOpenPlaylist, spec, onSortChange, summarySort = false, onSelectionChange, onTotalsChange, title, query, onQueryChange, searchRef, searchField = "all", onSearchFieldChange,
+  loadedTracks = [], deckTrackIds = NO_DECKS, onShowCollection, onOpenPlaylist, spec, onSortChange, masterTrackId = null, summarySort = false, onSelectionChange, onTotalsChange, title, query, onQueryChange, searchRef, searchField = "all", onSearchFieldChange,
   columns: layoutColumns, onColumnMove, onColumnResize, onColumnToggle, onColumnAutoSize,
   onColumnAutoSizeAll, onFocusedRow, onDragTracks, dragging = false, onDropTracks, onDropFiles, onAddFiles, onDragError, onRate, onComment, onReorder, onRenumber, subBrowser = false, headless = false, onEditField, onEditColor, onRenameColors, onEditBlocked, clicksOnlySelect, seed, onFirstRows,
   libraryGeneration, pendingEdits, pendingRows = 0, onSelectedTracks, onAnalyse,
@@ -2791,6 +2796,8 @@ export const TrackTable = memo(function TrackTable({
                 top={item.start - colHeaderH}
                 selected={row ? selection.ids.has(row.id) : false}
                 played={row ? played.has(row.id) : false}
+                // A stick's rows have ids of their own.
+                master={row !== undefined && spec.source.kind !== "device" && row.id === masterTrackId}
                 onSelect={handleSelect}
                 onOpen={handleOpen}
                 onMenu={openTrackMenu}
