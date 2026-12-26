@@ -134,6 +134,8 @@
   "Delete History": "Ta bort historik",
   "Delete {name} from the history? The tracks stay in the Collection.": "Ta bort {name} från historiken? Spåren finns kvar i samlingen.",
   "Tracks can't be edited while LINK is on.": "Spår kan inte redigeras medan LINK är på.",
+  "Matched to {title}. Click to match the track loaded now.": "Matchat mot {title}. Klicka för att matcha låten som är laddad nu.",
+  "Matched to {title}. Click to sort normally.": "Matchat mot {title}. Klicka för att sortera normalt.",
   "Add Artwork": "Lägg till konstverk",
   "Add Tracks…": "Lägg till spår…",
   "Add Folder…": "Lägg till mapp…",

@@ -145,6 +145,8 @@
   "Delete History": "刪除歷史記錄",
   "Delete {name} from the history? The tracks stay in the Collection.": "要從歷史記錄中刪除 {name} 嗎？曲目會保留在收藏中。",
   "Tracks can't be edited while LINK is on.": "LINK 開啟時無法編輯曲目。",
+  "Matched to {title}. Click to match the track loaded now.": "已依 {title} 配對。按一下以配對目前載入的曲目。",
+  "Matched to {title}. Click to sort normally.": "已依 {title} 配對。按一下以恢復一般排序。",
   "Add Artwork": "新增專輯封面",
   "Add Tracks…": "新增曲目…",
   "Add Folder…": "新增資料夾…",

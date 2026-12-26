@@ -20,6 +20,7 @@ pub struct TestTrack {
     pub length_sec: u32,
     pub rating: u8,
     pub date_added: &'static str,
+    pub release_date: &'static str,
     pub key: &'static str,
     /// `ColorID`, 1 to 8; 0 is none.
     pub color: u8,
@@ -73,7 +74,7 @@ pub fn library_from(tracks: &[TestTrack]) -> Library {
         );
         lib.analysis_path.push("");
         lib.date_added.push(t.date_added);
-        lib.release_date.push("");
+        lib.release_date.push(t.release_date);
         lib.date_created.push(t.date_created);
         lib.lyricist.push(t.lyricist);
         lib.message.push(t.message);

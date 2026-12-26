@@ -157,6 +157,8 @@
   "Delete History": "履歴を削除",
   "Delete {name} from the history? The tracks stay in the Collection.": "{name} を履歴から削除しますか？トラックはコレクションに残ります。",
   "Tracks can't be edited while LINK is on.": "LINK がオンの間はトラックを編集できません。",
+  "Matched to {title}. Click to match the track loaded now.": "{title} に合わせて並べ替え中。クリックすると現在ロード中のトラックに合わせます。",
+  "Matched to {title}. Click to sort normally.": "{title} に合わせて並べ替え中。クリックすると通常の並べ替えに戻ります。",
   "Add Artwork": "アートワークを追加",
   "Add Tracks…": "トラックを追加…",
   "Add Folder…": "フォルダーを追加…",

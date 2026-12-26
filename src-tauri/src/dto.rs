@@ -199,6 +199,9 @@ pub struct ViewHandleDto {
     /// The open playlist's status-bar tally; absent for any other list.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub totals: Option<ListTotalsDto>,
+    /// The key a match order goes by, for the Traffic Light to light the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub match_key: Option<String>,
 }
 
 /// `61 Tracks, 5 hours 2 minutes, 759.7 MB`, as numbers.
@@ -258,6 +261,36 @@ pub struct ViewSpecDto {
     /// caller that predates the bar keeps working.
     #[serde(default)]
     pub filter: TrackFilterDto,
+    /// The match order: the list put in the order it mixes with one track.
+    /// Absent on the wire means the plain sort.
+    #[serde(default, rename = "match")]
+    pub matched: Option<MatchSortDto>,
+}
+
+/// Which of the match columns are on, and the track they match.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchSortDto {
+    /// `key`, `bpm`, `comment`, `releaseDate` and `dateAdded`, as clicked.
+    pub columns: Vec<String>,
+    pub track_id: String,
+    /// The key the deck sounds in, when a deck here plays the track. Absent
+    /// for a track on a CDJ, whose key and BPM are read from the library.
+    #[serde(default)]
+    pub key: Option<String>,
+    #[serde(default)]
+    pub bpm_x100: Option<u32>,
+    /// The Traffic Light's setting.
+    pub reach: KeyReachDto,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum KeyReachDto {
+    Same,
+    Related1,
+    Related2,
+    Related3,
 }
 
 /// A track whose audio file is no longer where the library says.

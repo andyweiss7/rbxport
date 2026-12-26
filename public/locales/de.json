@@ -139,6 +139,8 @@
   "Delete History": "Verlauf löschen",
   "Delete {name} from the history? The tracks stay in the Collection.": "{name} aus dem Verlauf löschen? Die Titel bleiben in der Collection.",
   "Tracks can't be edited while LINK is on.": "Titel können nicht bearbeitet werden, während LINK aktiv ist.",
+  "Matched to {title}. Click to match the track loaded now.": "Passend zu {title} sortiert. Klicken, um nach dem jetzt geladenen Titel zu sortieren.",
+  "Matched to {title}. Click to sort normally.": "Passend zu {title} sortiert. Klicken, um normal zu sortieren.",
   "Add Artwork": "Bild hinzufügen",
   "Add Tracks…": "Titel hinzufügen…",
   "Add Folder…": "Ordner hinzufügen…",

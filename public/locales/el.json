@@ -144,6 +144,8 @@
   "Delete History": "Διαγραφή ιστορικού",
   "Delete {name} from the history? The tracks stay in the Collection.": "Διαγραφή του {name} από το ιστορικό; Τα κομμάτια παραμένουν στη Συλλογή.",
   "Tracks can't be edited while LINK is on.": "Τα κομμάτια δεν μπορούν να επεξεργαστούν όσο το LINK είναι ενεργό.",
+  "Matched to {title}. Click to match the track loaded now.": "Ταίριασμα με {title}. Κάντε κλικ για ταίριασμα με το κομμάτι που είναι φορτωμένο τώρα.",
+  "Matched to {title}. Click to sort normally.": "Ταίριασμα με {title}. Κάντε κλικ για κανονική ταξινόμηση.",
   "Add Artwork": "Προσθήκη γραφικών",
   "Add Tracks…": "Προσθήκη κομματιών…",
   "Add Folder…": "Προσθήκη φακέλου…",

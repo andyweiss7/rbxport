@@ -294,12 +294,14 @@ pub async fn open_view(state: State<'_, Arc<AppState>>, spec: ViewSpecDto) -> Ap
         return crate::explorer::open_folder(&state, path.clone(), &spec).await;
     }
     let parsed = spec_from_wire(&library, &spec);
+    let matched = spec.matched.as_ref().map(|dto| crate::state::match_from_wire(&library, dto));
+    let match_key = spec.matched.as_ref().map(|dto| crate::state::match_key(&library, dto));
     // Sorting and filtering happen here, so this is the one that must not run
     // on the async thread.
     let handle = Arc::clone(&state);
     blocking("open_view", move || {
-        let (view_id, len, generation, totals) = handle.open_view_scoped(&parsed, spec.search_field)?;
-        Ok(ViewHandleDto { view_id, len, gen: generation, totals: totals.map(crate::dto::ListTotalsDto::from) })
+        let (view_id, len, generation, totals) = handle.open_view_scoped(&parsed, spec.search_field, matched.as_ref())?;
+        Ok(ViewHandleDto { view_id, len, gen: generation, totals: totals.map(crate::dto::ListTotalsDto::from), match_key })
     })
     .await
 }

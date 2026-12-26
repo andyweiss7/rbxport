@@ -5,9 +5,10 @@
  * sub-browser, each with its own selection — and two copies of this would
  * drift the moment a source kind was added.
  */
-import type { KeyDisplay, SortColumn, TreeNode, ViewSpec } from "@/ipc/types";
+import type { KeyDisplay, LinkPlayer, MatchColumn, MatchSpec, SortColumn, TreeNode, ViewSpec } from "@/ipc/types";
 import { deviceSource } from "./deviceLibrary";
 import { explorerPath } from "./explorer";
+import type { TrafficLightReach } from "./camelot";
 import { relatedCriterionOf } from "./tree";
 
 export interface SortState {
@@ -15,7 +16,12 @@ export interface SortState {
   descending: boolean;
   /** The Summary header owns this canonical column and direction. */
   summary?: true;
+  /** Headings combined against one track; `column` is the plain sort under it. */
+  match?: MatchSpec;
 }
+
+/** The track a match order goes by. */
+export type MatchReference = Omit<MatchSpec, "columns">;
 
 /**
  * The view's own order: a playlist's membership, the collection's rows.
@@ -81,7 +87,46 @@ export function specForNode(
     sort: order.column === "key" && (keySort === "musical" || keyDisplay === "alphanumeric") ? "keyCamelot" : order.column,
     descending: order.descending,
     query,
+    // A stick's list and a folder on disk are not in the index the match
+    // order reads, so they keep the plain sort.
+    ...(order.match && !device && node?.kind !== "directory" && node?.kind !== "explorer" ? { match: order.match } : {}),
   };
+}
+
+const MATCH_COLUMNS: readonly SortColumn[] = ["key", "bpm", "comment", "releaseDate", "dateAdded"];
+const isMatchColumn = (column: SortColumn): column is MatchColumn => MATCH_COLUMNS.includes(column);
+
+/**
+ * What the match order goes by: with LINK on, the track on the CDJ that is
+ * tempo master, or on the one playing when the master holds none of ours;
+ * otherwise the track on the deck here.
+ */
+export function matchReference(players: readonly LinkPlayer[], deck: MatchReference | null, reach: TrafficLightReach): MatchReference | null {
+  const holding = players.filter((player) => player.kind === "player" && player.loaded !== null);
+  const loaded = (holding.find((player) => player.master) ?? holding.find((player) => player.playing) ?? (deck ? undefined : holding[0]))?.loaded;
+  return loaded ? { trackId: loaded.id, title: loaded.title, reach } : deck;
+}
+
+/**
+ * A click on a heading, with the match order: a second one of Key, BPM and
+ * the date headings (Comments among them, which is where the release date is
+ * often written) combines with the first against the loaded track, and more
+ * join them. A click on a combined heading goes back to its plain
+ * sort, or, when another track has been loaded since, matches that one
+ * first: the list never re-orders by itself.
+ */
+export function nextMatchSort(current: SortState, column: SortColumn, reference: MatchReference | null): SortState {
+  const match = current.match;
+  if (!isMatchColumn(column) || reference === null) return nextSort(current, column);
+  if (match) {
+    if (!match.columns.includes(column)) return { ...current, match: { columns: [...match.columns, column], ...reference } };
+    if (match.trackId !== reference.trackId) return { ...current, match: { columns: match.columns, ...reference } };
+    return nextSort(current, column);
+  }
+  if (current.summary || current.column === column || !isMatchColumn(current.column)) return nextSort(current, column);
+  // Two dates and nothing to match: only a sort.
+  if (![column, current.column].some((one) => one === "key" || one === "bpm")) return nextSort(current, column);
+  return { column: current.column, descending: false, match: { columns: [current.column, column], ...reference } };
 }
 
 /**
@@ -91,6 +136,8 @@ export function specForNode(
  * could not be put back the way it was would make sorting it a one-way door.
  */
 export function nextSort(current: SortState, column: SortColumn, summary = false): SortState {
+  // Out of a match order, the heading clicked starts its plain sort.
+  if (current.match) return { column, descending: false, ...(summary ? { summary: true as const } : {}) };
   const owner = summary ? { summary: true as const } : {};
   if (current.column !== column || (current.summary === true) !== summary) return { column, descending: false, ...owner };
   if (!current.descending) return { column, descending: true, ...owner };

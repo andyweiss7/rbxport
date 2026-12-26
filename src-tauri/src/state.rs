@@ -1150,7 +1150,7 @@ impl AppState {
 
     /// Opens a view and returns `(view_id, len, generation)`.
     pub fn open_view(&self, spec: &ViewSpec) -> AppResult<(u32, u32, u32)> {
-        let (id, len, generation, _) = self.open_view_scoped(spec, rbl_index::SearchField::All)?;
+        let (id, len, generation, _) = self.open_view_scoped(spec, rbl_index::SearchField::All, None)?;
         Ok((id, len, generation))
     }
 
@@ -1161,9 +1161,13 @@ impl AppState {
         &self,
         spec: &ViewSpec,
         field: rbl_index::SearchField,
+        matched: Option<&rbl_index::MatchSort>,
     ) -> AppResult<(u32, u32, u32, Option<rbl_index::ListTotals>)> {
         let library = self.library()?;
-        let view = library.open_view_scoped(spec, field);
+        let mut view = library.open_view_scoped(spec, field);
+        if let Some(matched) = matched {
+            library.match_view(&mut view, matched);
+        }
         let len = u32::try_from(view.len()).unwrap_or(u32::MAX);
         let totals = view.totals();
 
@@ -1311,6 +1315,38 @@ pub fn sort_from_wire(name: &str) -> SortColumn {
         "message" => SortColumn::Message,
         "fileCreated" => SortColumn::FileCreated,
         _ => SortColumn::TrackNo,
+    }
+}
+
+/// The matched track's key: the one its deck sounds in, or the library's.
+pub fn match_key(library: &Library, dto: &crate::dto::MatchSortDto) -> String {
+    dto.key.clone()
+        .or_else(|| library.row_of(&dto.track_id).map(|row| library.key_name(row).to_owned()))
+        .unwrap_or_default()
+}
+
+/// What the match order matches, with the key and BPM the wire left out read
+/// from the track itself.
+pub fn match_from_wire(library: &Library, dto: &crate::dto::MatchSortDto) -> rbl_index::MatchSort {
+    let row = library.row_of(&dto.track_id);
+    let on = |name: &str| dto.columns.iter().any(|column| column == name);
+    rbl_index::MatchSort {
+        key: on("key").then(|| match_key(library, dto)),
+        reach: match dto.reach {
+            crate::dto::KeyReachDto::Same => rbl_index::KeyReach::Same,
+            crate::dto::KeyReachDto::Related1 => rbl_index::KeyReach::Related1,
+            crate::dto::KeyReachDto::Related2 => rbl_index::KeyReach::Related2,
+            crate::dto::KeyReachDto::Related3 => rbl_index::KeyReach::Related3,
+        },
+        bpm_x100: on("bpm")
+            .then(|| dto.bpm_x100.or_else(|| row.and_then(|row| library.bpm_x100.get(row as usize).copied())))
+            .flatten(),
+        dates: dto.columns.iter().filter_map(|column| match column.as_str() {
+            "comment" => Some(rbl_index::MatchDate::Comment),
+            "releaseDate" => Some(rbl_index::MatchDate::Released),
+            "dateAdded" => Some(rbl_index::MatchDate::Added),
+            _ => None,
+        }).collect(),
     }
 }
 

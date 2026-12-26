@@ -290,6 +290,14 @@ impl View {
             .unwrap_or_else(|| u32::try_from(position.saturating_add(1)).unwrap_or(u32::MAX))
     }
 
+    /// Puts the rows in the order of these positions, each given once.
+    pub(crate) fn reorder(&mut self, positions: impl Iterator<Item = usize> + Clone) {
+        self.rows = positions.clone().filter_map(|at| self.rows.get(at).copied()).collect();
+        if let Some(numbers) = &mut self.playlist_track_nos {
+            *numbers = positions.filter_map(|at| numbers.get(at).copied()).collect();
+        }
+    }
+
     /// The status-bar tally of the playlist this view opened, if it is one.
     #[must_use]
     pub fn totals(&self) -> Option<ListTotals> {

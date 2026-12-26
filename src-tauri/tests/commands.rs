@@ -232,6 +232,7 @@ fn collection_spec() -> ViewSpecDto {
         query: String::new(),
         search_field: rbl_index::SearchField::All,
         filter: TrackFilterDto::default(),
+        matched: None,
     }
 }
 
@@ -243,11 +244,29 @@ fn playlist_spec(id: &str) -> ViewSpecDto {
         query: String::new(),
         search_field: rbl_index::SearchField::All,
         filter: TrackFilterDto::default(),
+        matched: None,
     }
 }
 
 fn playlist_folder_spec(id: &str) -> ViewSpecDto {
     ViewSpecDto { source: TrackSourceDto::PlaylistFolder { id: id.to_owned() }, ..playlist_spec(id) }
+}
+
+#[test]
+fn a_match_order_goes_by_the_librarys_bpm_for_a_track_on_a_cdj() {
+    let s = shell();
+    let (plain, _) = s.open(collection_spec());
+    let track = s.rows(plain).into_iter().find(|row| row.title == "Track 020").unwrap();
+    // As the window sends it: a CDJ's track comes with no key or BPM.
+    let matched = serde_json::from_value(serde_json::json!({
+        "columns": ["key", "bpm"], "trackId": track.id, "title": track.title, "reach": "related3",
+    })).unwrap();
+    let (view, _) = s.open(ViewSpecDto { matched: Some(matched), ..collection_spec() });
+    let away: Vec<u32> = s.rows(view).iter()
+        .filter(|row| row.key == track.key)
+        .map(|row| row.bpm_x100.abs_diff(track.bpm_x100)).collect();
+    assert_eq!(away[0], 0);
+    assert!(away.is_sorted(), "{away:?}");
 }
 
 #[test]

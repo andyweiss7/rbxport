@@ -239,6 +239,8 @@
     "kbps": "kbps",
     "Add Artwork": "Add Artwork",
     "Tracks can't be edited while LINK is on.": "Tracks can't be edited while LINK is on.",
+    "Matched to {title}. Click to match the track loaded now.": "Matched to {title}. Click to match the track loaded now.",
+    "Matched to {title}. Click to sort normally.": "Matched to {title}. Click to sort normally.",
     "Delete History": "Delete History",
     "Delete {name} from the history? The tracks stay in the Collection.": "Delete {name} from the history? The tracks stay in the Collection.",
     "Add Tracks…": "Add Tracks…",

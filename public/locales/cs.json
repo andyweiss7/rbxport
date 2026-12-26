@@ -138,6 +138,8 @@
   "Delete History": "Smazat historii",
   "Delete {name} from the history? The tracks stay in the Collection.": "Smazat {name} z historie? Skladby zůstanou v kolekci.",
   "Tracks can't be edited while LINK is on.": "Skladby nelze upravovat, když je zapnutý LINK.",
+  "Matched to {title}. Click to match the track loaded now.": "Seřazeno podle {title}. Kliknutím seřadíte podle právě načtené skladby.",
+  "Matched to {title}. Click to sort normally.": "Seřazeno podle {title}. Kliknutím seřadíte normálně.",
   "Add Artwork": "Přidat obrázek",
   "Add Tracks…": "Přidat skladby…",
   "Add Folder…": "Přidat složku…",

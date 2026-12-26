@@ -1882,7 +1882,7 @@ pub async fn open_view(state: &State<'_, Arc<AppState>>, path: String, format: S
             }
         }
         let (view_id, len, generation) = handle.open_device_view(view);
-        Ok(ViewHandleDto { view_id, len, gen: generation, totals: None })
+        Ok(ViewHandleDto { view_id, len, gen: generation, totals: None, match_key: None })
     })
     .await
 }

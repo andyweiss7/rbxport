@@ -20,12 +20,12 @@ import type {
   DatabaseDrive, EditHistoryState, FilterValues, GridState, LibraryProblem, LibrarySummary, Limiter, LinkPeerSeen, LinkStatus, RelatedCriterion, RowDto, SortKey,
   SelectionDetails, SmartRule, StickDefaults, SyncPlaylist, SyncProgress, Tick, TrackDetails, TrackField,
   PreferencesRequest, RelocateProgress, RelocateReport, RelocateSearch, UpdateCheck, UpdateProgress, UpdateReady, ExportProgress,
-  DeckId, DeviceTrackSource, TrackFilter, TreeNode, ViewHandle, ViewSpec, WaveformKind, LogLine, LogLevel,
+  DeckId, DeviceTrackSource, TrackFilter, TreeNode, MatchSpec, ViewHandle, ViewSpec, WaveformKind, LogLine, LogLevel,
 } from "./types";
 import { TREE_ROOT } from "./types";
 import { createMockPathMappings } from "./mock-path-mappings";
 import { gridSourceKey, applyEditFrom, validateEdit, isDynamicFrom, tempoX100, type EditableBeat } from "@/lib/gridEdit";
-import { toCamelot } from "@/lib/camelot";
+import { toCamelot, trafficLightCodes } from "@/lib/camelot";
 import { wholeBpm } from "@/lib/trackFilter";
 import { STOCK_COLOR_NAMES } from "@/lib/colorNames";
 import { MY_TAG_LIMIT, newMyTagName } from "@/lib/myTags";
@@ -366,6 +366,27 @@ function extraNumber(row: RowDto, field: string): number {
 function extraText(row: RowDto, field: string): string {
   const value = row.extra?.[field];
   return typeof value === "string" ? value : "";
+}
+
+/** The index's match order (`rbl-index/src/matching.rs`), over the mock's rows. */
+function matchRank(match: MatchSpec, track: RowDto | undefined) {
+  const key = match.columns.includes("key") ? match.key ?? track?.key ?? "" : null;
+  const bpm = match.columns.includes("bpm") ? match.bpmX100 ?? track?.bpmX100 ?? 0 : 0;
+  const near = key === null ? [] : trafficLightCodes(key, match.reach);
+  return (row: RowDto | undefined) => {
+    const code = toCamelot(row?.key ?? "");
+    const step = key === null ? 0 : code === "" ? 2 : code === toCamelot(key) ? 0 : near.includes(code) ? 1 : 2;
+    const away = bpm > 0 ? (row?.bpmX100 ? Math.abs(row.bpmX100 - bpm) : Number.MAX_SAFE_INTEGER) : 0;
+    const close = bpm <= 0 || away * 100 <= bpm * 3;
+    const group = step === 2 || (!close && key === null) ? 4 : close ? step : step + 2;
+    const year = /^\d{4}/;
+    const date = match.columns.flatMap((column) => {
+      if (!row || column === "key" || column === "bpm") return [];
+      if (column === "comment" && year.test(row.comment)) return [row.comment.slice(0, 10)];
+      return [column !== "dateAdded" && year.test(row.releaseDate) ? row.releaseDate : row.dateAdded];
+    }).join(" ");
+    return { group, date, away };
+  };
 }
 
 function compare(a: RowDto, b: RowDto, col: SortKey): number {
@@ -2456,6 +2477,14 @@ export function createMockBackend(options: MockOptions = {}): Backend {
               return spec.descending ? -c : c;
             });
 
+      if (spec.match) {
+        const rank = matchRank(spec.match, all.find((row) => row.id === spec.match?.trackId));
+        sorted.sort((x, y) => {
+          const [a, b] = [rank(rows[x.row]), rank(rows[y.row])];
+          return a.group - b.group || collator.compare(b.date, a.date) || a.away - b.away;
+        });
+      }
+
       const viewId = nextViewId++;
       views.set(viewId, {
         order: Uint32Array.from(sorted.map(({ row }) => row)),
@@ -2475,7 +2504,7 @@ export function createMockBackend(options: MockOptions = {}): Backend {
           };
         }, { tracks: 0, seconds: 0, bytes: 0 })
         : undefined;
-      return wait<ViewHandle>({ viewId, len: sorted.length, gen: 1, ...(totals ? { totals } : {}) });
+      return wait<ViewHandle>({ viewId, len: sorted.length, gen: 1, ...(totals ? { totals } : {}), ...(spec.match ? { matchKey: spec.match.key ?? all.find((row) => row.id === spec.match?.trackId)?.key ?? "" } : {}) });
     },
 
     fetchRows: (viewId, offset, len, extraColumns = []) => {

@@ -907,6 +907,8 @@ export interface TrackTableProps {
   onOpenPlaylist?: (playlist: string | null, kind?: "history") => boolean;
   spec: ViewSpec;
   onSortChange: (column: SortColumn, summary?: boolean) => void;
+  /** The track a match order would go by now; the headings say when it is no longer the one they used. */
+  matchTrackId?: string | null;
   summarySort?: boolean;
   /**
    * `picked`: the tracks were picked in this list since it was opened, so the
@@ -1203,7 +1205,7 @@ const SUMMARY_SORT_CHOICES = [
 ] as const;
 
 export const TrackTable = memo(function TrackTable({
-  loadedTracks = [], deckTrackIds = NO_DECKS, onShowCollection, onOpenPlaylist, spec, onSortChange, summarySort = false, onSelectionChange, onTotalsChange, title, query, onQueryChange, searchRef, searchField = "all", onSearchFieldChange,
+  loadedTracks = [], deckTrackIds = NO_DECKS, onShowCollection, onOpenPlaylist, spec, onSortChange, matchTrackId = null, summarySort = false, onSelectionChange, onTotalsChange, title, query, onQueryChange, searchRef, searchField = "all", onSearchFieldChange,
   columns: layoutColumns, onColumnMove, onColumnResize, onColumnToggle, onColumnAutoSize,
   onColumnAutoSizeAll, onFocusedRow, onDragTracks, dragging = false, onDropTracks, onDropFiles, onAddFiles, onDragError, onRate, onComment, onReorder, onRenumber, subBrowser = false, headless = false, onEditField, onEditColor, onRenameColors, onEditBlocked, clicksOnlySelect, seed, onFirstRows,
   libraryGeneration, pendingEdits, pendingRows = 0, onSelectedTracks, onAnalyse,
@@ -1390,7 +1392,7 @@ export const TrackTable = memo(function TrackTable({
   // source's rows have landed.
   const scrollPositions = useRef(new Map<string, SavedScroll>());
   const restoreFor = useRef<string | null>(null);
-  const sortKey = `${spec.sort}:${spec.descending ? "desc" : "asc"}`;
+  const sortKey = `${spec.sort}:${spec.descending ? "desc" : "asc"}${spec.match ? `:${spec.match.columns.join("+")}:${spec.match.trackId}` : ""}`;
   const sortKeyRef = useRef(sortKey);
   const shownSource = useRef(view.sourceKey);
   const shownTop = useRef(0);
@@ -2434,16 +2436,20 @@ export const TrackTable = memo(function TrackTable({
   const summaryChoice = SUMMARY_SORT_CHOICES.find(choice => choice.action === logicalSort);
   const summaryOwnsVisibleSort = summarySort && summaryChoice !== undefined && columns.some(col => col.key === "summary");
   const ownsSort = useCallback((col: Column) => summaryOwnsVisibleSort ? col.key === "summary" : col.sortable && col.key === logicalSort, [summaryOwnsVisibleSort, logicalSort]);
+  const matching = spec.match;
+  // Another track has been loaded since the list was matched.
+  const matchStale = matching !== undefined && matchTrackId !== null && matchTrackId !== matching.trackId;
+  const matches = useCallback((col: Column) => matching?.columns.some((key) => key === col.key) ?? false, [matching]);
   const sortIndicator = useCallback(
     (col: Column) =>
-      ownsSort(col) ? (
+      !matching && ownsSort(col) ? (
         spec.descending ? (
           <SortDownIcon className={styles.sortArrow} />
         ) : (
           <SortUpIcon className={styles.sortArrow} />
         )
       ) : null,
-    [ownsSort, spec.descending],
+    [matching, ownsSort, spec.descending],
   );
 
   const dragged = dragKey === null ? undefined : columns.find((col) => col.key === dragKey);
@@ -2459,7 +2465,11 @@ export const TrackTable = memo(function TrackTable({
         <div
           key={col.key}
           className={col.align === "right" ? `${styles.headCell} ${styles.right}` : styles.headCell}
-          data-sorted={ownsSort(col) || undefined}
+          data-sorted={(!matching && ownsSort(col)) || undefined}
+          data-match={matches(col) ? (matchStale ? "stale" : "on") : undefined}
+          title={matching && matches(col)
+            ? translate(matchStale ? "Matched to {title}. Click to match the track loaded now." : "Matched to {title}. Click to sort normally.").replace("{title}", () => matching.title)
+            : undefined}
           data-dragging={dragKey === col.key || undefined}
           onMouseDown={(e) => {
             // Reordering is a pointer drag with a threshold, not HTML5
@@ -2519,7 +2529,7 @@ export const TrackTable = memo(function TrackTable({
           />}
         </div>
       )),
-    [columns, ownsSort, onSortChange, sortIndicator, dragKey, summarySort, summaryChoice, translate, summarySource, artworkMode],
+    [columns, matching, matches, matchStale, ownsSort, onSortChange, sortIndicator, dragKey, summarySort, summaryChoice, translate, summarySource, artworkMode],
   );
 
   return (
@@ -2774,7 +2784,7 @@ export const TrackTable = memo(function TrackTable({
                 previewCues={previewCueMarkers}
                 clickToEdit={clickToEdit}
                 tooltips={tooltips}
-                trafficKey={trafficKey}
+                trafficKey={matching ? view.matchKey ?? trafficKey : trafficKey}
                 trafficReach={preferences.view.trafficLight}
                 top={item.start - colHeaderH}
                 selected={row ? selection.ids.has(row.id) : false}

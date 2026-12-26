@@ -144,6 +144,8 @@
   "Delete History": "Elimina cronologia",
   "Delete {name} from the history? The tracks stay in the Collection.": "Eliminare {name} dalla cronologia? I brani restano nella Collezione.",
   "Tracks can't be edited while LINK is on.": "I brani non possono essere modificati mentre LINK è attivo.",
+  "Matched to {title}. Click to match the track loaded now.": "Ordinato in base a {title}. Fai clic per ordinare in base al brano caricato ora.",
+  "Matched to {title}. Click to sort normally.": "Ordinato in base a {title}. Fai clic per ordinare normalmente.",
   "Add Artwork": "Aggiungi illustrazione",
   "Add Tracks…": "Aggiungi brani…",
   "Add Folder…": "Aggiungi cartella…",

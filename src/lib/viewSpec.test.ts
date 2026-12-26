@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_SORT, NO_SORT, nextSort, specForNode } from "./viewSpec";
-import type { TreeNode } from "@/ipc/types";
+import { DEFAULT_SORT, NO_SORT, matchReference, nextMatchSort, nextSort, specForNode } from "./viewSpec";
+import type { LinkPlayer, TreeNode } from "@/ipc/types";
 
 const playlist: TreeNode = { id: "pl-1", name: "Warm Up", kind: "playlist", depth: 1 };
 const folder: TreeNode = { id: "f-1", name: "SHOWS", kind: "folder", depth: 1 };
@@ -109,5 +109,65 @@ describe("Summary sort ownership", () => {
     expect(nextSort(summary, "artist")).toEqual({ column: "artist", descending: false });
     expect(nextSort({ column: "artist", descending: true }, "artist", true)).toEqual(summary);
     expect(specForNode(null, "", nextSort(NO_SORT, "key", true), "classic", "musical").sort).toBe("keyCamelot");
+  });
+});
+
+describe("the match order", () => {
+  const one = { trackId: "1", title: "One", reach: "related3" as const };
+  const two = { trackId: "2", title: "Two", reach: "related3" as const };
+  const byKey = nextMatchSort(NO_SORT, "key", one);
+
+  it("combines a second heading with the first, then a third", () => {
+    expect(byKey).toEqual({ column: "key", descending: false });
+    const pair = nextMatchSort(byKey, "releaseDate", one);
+    expect(pair).toEqual({ column: "key", descending: false, match: { columns: ["key", "releaseDate"], ...one } });
+    expect(nextMatchSort(pair, "bpm", one).match?.columns).toEqual(["key", "releaseDate", "bpm"]);
+  });
+
+  it("takes Comments and Date Added as dates, which need a key or a BPM beside them", () => {
+    const byComment = nextMatchSort(NO_SORT, "comment", one);
+    expect(nextMatchSort(byComment, "dateAdded", one)).toEqual({ column: "dateAdded", descending: false });
+    const pair = nextMatchSort(byComment, "key", one);
+    expect(pair.match?.columns).toEqual(["comment", "key"]);
+    expect(nextMatchSort(nextMatchSort(pair, "dateAdded", one), "bpm", one).match?.columns).toEqual(["comment", "key", "dateAdded", "bpm"]);
+  });
+
+  it("goes back to the heading's plain sort on another click", () => {
+    const pair = nextMatchSort(byKey, "releaseDate", one);
+    const plain = nextMatchSort(pair, "releaseDate", one);
+    expect(plain).toEqual({ column: "releaseDate", descending: false });
+    expect(nextMatchSort(plain, "releaseDate", one)).toEqual({ column: "releaseDate", descending: true });
+    expect(nextMatchSort(pair, "title", one)).toEqual({ column: "title", descending: false });
+    expect(nextMatchSort(pair, "key", null)).toEqual({ column: "key", descending: false });
+  });
+
+  it("matches the track loaded since before it lets go", () => {
+    const pair = nextMatchSort(byKey, "bpm", one);
+    const moved = nextMatchSort(pair, "key", two);
+    expect(moved.match).toEqual({ columns: ["key", "bpm"], ...two });
+    expect(nextMatchSort(moved, "key", two).match).toBeUndefined();
+  });
+
+  it("sorts plainly with no track loaded, and beside any other heading", () => {
+    expect(nextMatchSort(byKey, "releaseDate", null)).toEqual({ column: "releaseDate", descending: false });
+    expect(nextMatchSort({ column: "title", descending: false }, "key", one)).toEqual({ column: "key", descending: false });
+  });
+
+  it("reaches the backend for the library's lists, not a stick's or a folder's", () => {
+    const pair = nextMatchSort(byKey, "bpm", one);
+    expect(specForNode(playlist, "", pair).match).toEqual(pair.match);
+    expect(specForNode({ id: "explorer:/x", name: "x", kind: "directory", depth: 1 }, "", pair).match).toBeUndefined();
+  });
+
+  it("goes by the master CDJ, then a playing one, then the deck here", () => {
+    const cdj = (number: number, id: string | null, on: Partial<LinkPlayer> = {}): LinkPlayer => ({
+      number, name: "CDJ-3000", kind: "player", address: "", loaded: id === null ? null : { id, title: `T${id}`, artist: "" },
+      playing: false, master: false, sync: false, cued: false, linkCue: false, mounted: true, ...on,
+    });
+    expect(matchReference([cdj(2, "2", { playing: true }), cdj(3, "3", { master: true })], one, "related3")?.trackId).toBe("3");
+    expect(matchReference([cdj(2, "2", { playing: true }), cdj(3, null, { master: true })], one, "related3")?.trackId).toBe("2");
+    expect(matchReference([cdj(2, "2")], one, "related3")).toBe(one);
+    expect(matchReference([cdj(2, "2")], null, "related3")?.trackId).toBe("2");
+    expect(matchReference([], null, "related3")).toBeNull();
   });
 });

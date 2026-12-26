@@ -140,6 +140,8 @@
   "Delete History": "히스토리 삭제",
   "Delete {name} from the history? The tracks stay in the Collection.": "{name}을(를) 히스토리에서 삭제할까요? 트랙은 컬렉션에 남습니다.",
   "Tracks can't be edited while LINK is on.": "LINK가 켜져 있는 동안에는 트랙을 편집할 수 없습니다.",
+  "Matched to {title}. Click to match the track loaded now.": "{title}에 맞춰 정렬됨. 클릭하면 지금 로드된 트랙에 맞춥니다.",
+  "Matched to {title}. Click to sort normally.": "{title}에 맞춰 정렬됨. 클릭하면 일반 정렬로 돌아갑니다.",
   "Add Artwork": "아트워크 추가하기",
   "Add Tracks…": "트랙 추가…",
   "Add Folder…": "폴더 추가…",

@@ -129,6 +129,25 @@ export interface ViewSpec {
    * means no filter; the sub-browser never sends one.
    */
   filter?: TrackFilter;
+  /** Puts the list in the order it mixes with one track, instead of the plain sort. */
+  match?: MatchSpec;
+}
+
+/** The headings the match order combines. */
+export type MatchColumn = "key" | "bpm" | "comment" | "releaseDate" | "dateAdded";
+
+export interface MatchSpec {
+  /** In the order they were clicked, with Key or BPM among them; the first date leads. */
+  columns: MatchColumn[];
+  /** The track the list is matched to. */
+  trackId: string;
+  /** Its title, for the headings' tooltip; the order does not read it. */
+  title: string;
+  /** The key the deck sounds in. Absent for a track on a CDJ: Rust reads the library's. */
+  key?: string;
+  bpmX100?: number;
+  /** The Traffic Light's setting: the keys it lights go first. */
+  reach: import("@/lib/camelot").TrafficLightReach;
 }
 
 export interface ViewHandle {
@@ -142,6 +161,8 @@ export interface ViewHandle {
    * absent for every other list, which rekordbox does not tally.
    */
   totals?: ListTotals;
+  /** The key a match order went by, which the Traffic Light then lights against. */
+  matchKey?: string;
 }
 
 /** `61 Tracks, 5 hours 2 minutes, 759.7 MB`, as numbers. */

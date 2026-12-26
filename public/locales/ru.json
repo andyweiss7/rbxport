@@ -147,6 +147,8 @@
   "Delete History": "Удалить историю",
   "Delete {name} from the history? The tracks stay in the Collection.": "Удалить {name} из истории? Треки останутся в коллекции.",
   "Tracks can't be edited while LINK is on.": "Треки нельзя редактировать, пока включён LINK.",
+  "Matched to {title}. Click to match the track loaded now.": "Подобрано к {title}. Нажмите, чтобы подобрать к загруженному сейчас треку.",
+  "Matched to {title}. Click to sort normally.": "Подобрано к {title}. Нажмите для обычной сортировки.",
   "Add Artwork": "Добавить картинку",
   "Add Tracks…": "Добавить треки…",
   "Add Folder…": "Добавить папку…",

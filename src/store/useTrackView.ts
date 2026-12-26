@@ -29,6 +29,8 @@ export interface TrackView {
    * while a different list is still opening.
    */
   totals: ListTotals | undefined;
+  /** The key a match order went by; undefined for every other list. */
+  matchKey: string | undefined;
   error: string | null;
   /**
    * Row at an absolute index, or undefined while its page is in flight.
@@ -91,6 +93,7 @@ export function useTrackView(
     specKey: "",
     sourceKey: "",
     totals: undefined as ListTotals | undefined,
+    matchKey: undefined as string | undefined,
     error: null as string | null,
   });
   const cache = useRef(new RowCache<RowDto>(PAGE_SIZE));
@@ -112,9 +115,9 @@ export function useTrackView(
   const orderKey = useMemo(
     () =>
       JSON.stringify([
-        spec.source, spec.sort, spec.descending, spec.query, spec.searchField, spec.filter ?? null, libraryGeneration, tagListKey,
+        spec.source, spec.sort, spec.descending, spec.query, spec.searchField, spec.filter ?? null, spec.match ?? null, libraryGeneration, tagListKey,
       ]),
-    [spec.source, spec.sort, spec.descending, spec.query, spec.searchField, spec.filter, libraryGeneration, tagListKey],
+    [spec.source, spec.sort, spec.descending, spec.query, spec.searchField, spec.filter, spec.match, libraryGeneration, tagListKey],
   );
   const specKey = useMemo(() => JSON.stringify([orderKey, extraKey]), [orderKey, extraKey]);
 
@@ -161,13 +164,14 @@ export function useTrackView(
           specKey,
           sourceKey,
           totals: handle.totals,
+          matchKey: handle.matchKey,
           error: null,
         });
       } catch (e) {
         if (cancelled) return;
         // Mark the failure as belonging to this spec, or it reads as still
         // loading and retries forever.
-        setState((s) => ({ ...s, specKey, sourceKey, totals: undefined, error: e instanceof Error ? e.message : String(e) }));
+        setState((s) => ({ ...s, specKey, sourceKey, totals: undefined, matchKey: undefined, error: e instanceof Error ? e.message : String(e) }));
       }
     };
 
@@ -417,6 +421,7 @@ export function useTrackView(
       loading: state.sourceKey !== sourceKey,
       sourceKey,
       totals: state.sourceKey === sourceKey ? state.totals : undefined,
+      matchKey: state.matchKey,
       error: state.error,
       rowAt: rows ? (index: number) => rows[index] : rowAt,
       fresh: rows ? () => false : fresh,
@@ -424,7 +429,7 @@ export function useTrackView(
       idsInRange,
       recheckMissing,
     }),
-    [rows, seedCount, state.count, state.sourceKey, state.totals, state.error, token, orderKey, swapping, sourceKey, rowAt, fresh, ensureRange, idsInRange, recheckMissing],
+    [rows, seedCount, state.count, state.sourceKey, state.totals, state.matchKey, state.error, token, orderKey, swapping, sourceKey, rowAt, fresh, ensureRange, idsInRange, recheckMissing],
   );
 }
 
