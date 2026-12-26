@@ -194,10 +194,9 @@
   cursor: default;
 }
 .headCell[data-sorted] { color: var(--c-accent); }
-/* The headings combined into a match order, and the same once another track
-   has been loaded: the list still follows the earlier one. */
+/* The headings combined into a match order, numbered as they count. */
 .headCell[data-match] { background: var(--c-accent); color: #fff; }
-.headCell[data-match="stale"] { background: transparent; color: var(--c-accent); box-shadow: inset 0 0 0 1px var(--c-accent); }
+.headCell[data-match]::after { content: attr(data-match); margin-left: 5px; font-size: 0.75em; opacity: 0.8; }
 /* A heading being dragged, as rekordbox draws it ([OBS] rekordbox 7.2.14,
    #207): its place in the row is left blank while a copy of it follows the
    pointer, and the columns move aside as it passes them. The copy's label

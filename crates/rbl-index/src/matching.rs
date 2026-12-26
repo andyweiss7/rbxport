@@ -2,8 +2,8 @@
 //!
 //! Not one of rekordbox's sorts. The Key and BPM headings are combined with
 //! each other or with a date heading, against the track on the player: the tracks
-//! that go with it come first and, with the date among the headings, the
-//! newest come first within each group. Nothing is left out of the list.
+//! that go with it come first, and the order the headings were clicked in
+//! decides among them. Nothing is left out of the list.
 
 use std::cmp::Reverse;
 
@@ -54,62 +54,88 @@ pub enum MatchDate {
     Added,
 }
 
-/// What to match, and against what. A field left `None` is not matched on.
+/// One heading of a match order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchBy {
+    /// The track's own key first, then the others that go with it.
+    Key,
+    /// The nearest BPM first.
+    Bpm,
+    /// The newest first.
+    Date(MatchDate),
+}
+
+/// What to match, and against what.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MatchSort {
+    /// The headings, the one that counts most first.
+    pub by: Vec<MatchBy>,
     /// The key to go with, as a classic name or a Camelot code.
-    pub key: Option<String>,
+    pub key: String,
     pub reach: KeyReach,
-    pub bpm_x100: Option<u32>,
-    /// Newest first within a group, by the first date and then by the next.
-    /// With none the nearest BPM is first.
-    pub dates: Vec<MatchDate>,
+    pub bpm_x100: u32,
+}
+
+/// A row's place under one heading; smaller goes first.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Place<'a> {
+    Steps(u32),
+    Date(Reverse<&'a str>),
 }
 
 impl Library {
     /// Reorders an opened view by [`MatchSort`]. Equal rows keep the order
     /// the view had, and a playlist's track numbers follow their rows.
     pub fn match_view(&self, view: &mut View, by: &MatchSort) {
-        let key = by.key.as_deref().map(camelot_rank);
-        let bpm = by.bpm_x100.filter(|&bpm| bpm > 0);
+        let key = camelot_rank(&by.key);
+        // The position comes last and is unique, so equal rows stay in the
+        // order the view had.
         let mut order: Vec<_> = view.rows.iter().copied().enumerate()
-            .map(|(position, row)| (self.match_rank(row, key, bpm, by), position))
+            .map(|(position, row)| (self.match_rank(row, key, by), position))
             .collect();
-        // The position is unique, so an unstable sort still keeps equal rows
-        // in the order the view had.
         order.sort_unstable();
-        view.reorder(order.into_iter().map(|(_, position)| position));
+        view.reorder(order.iter().map(|&(_, position)| position));
     }
 
-    /// Smaller goes first: the group, then the date, then how far the BPM is.
-    fn match_rank(&self, row: Row, key: Option<u32>, bpm: Option<u32>, by: &MatchSort) -> (u8, Reverse<[&str; 2]>, u32) {
+    /// What mixes with the track goes first whatever the headings' order;
+    /// that order then decides inside each group.
+    fn match_rank(&self, row: Row, ours: u32, by: &MatchSort) -> (u8, Vec<Place<'_>>) {
         let at = row as usize;
-        let key_step = key.map_or(0, |ours| {
-            let theirs = self.key.get(at).map_or(u32::MAX, |&id| camelot_rank(self.keys.name(id)));
-            if ours == u32::MAX || theirs == u32::MAX {
-                2
-            } else if ours == theirs {
-                0
-            } else if by.reach.holds(ours, theirs) {
-                1
-            } else {
-                2
-            }
-        });
-        let theirs = self.bpm_x100.get(at).copied().unwrap_or(0);
-        let away = bpm.map_or(0, |ours| if theirs == 0 { u32::MAX } else { ours.abs_diff(theirs) });
-        let near = bpm.is_none_or(|ours| u64::from(away) * 100 <= u64::from(ours) * NEAR_BPM_PERCENT);
-        // Same key and near, matching key and near, the same two further
-        // away, then every other track.
-        let group = match (key_step, near) {
-            (2, _) => 4,
-            (step, true) => step,
-            // With no key asked for, a far BPM is simply the rest.
-            (_, false) if key.is_none() => 4,
-            (step, false) => step + 2,
+        let theirs = self.key.get(at).map_or(u32::MAX, |&id| camelot_rank(self.keys.name(id)));
+        let key_step = if ours == u32::MAX || theirs == u32::MAX {
+            2
+        } else if ours == theirs {
+            0
+        } else if by.reach.holds(ours, theirs) {
+            1
+        } else {
+            2
         };
-        let date = |place: usize| by.dates.get(place).map_or("", |&date| self.match_date(at, date));
-        (group, Reverse([date(0), date(1)]), away)
+        let bpm = self.bpm_x100.get(at).copied().unwrap_or(0);
+        let away = if bpm == 0 || by.bpm_x100 == 0 { u32::MAX } else { by.bpm_x100.abs_diff(bpm) };
+        let near = u64::from(away) * 100 <= u64::from(by.bpm_x100) * NEAR_BPM_PERCENT;
+
+        let with_key = by.by.contains(&MatchBy::Key);
+        let with_bpm = by.by.contains(&MatchBy::Bpm);
+        let group = if with_key && key_step == 2 {
+            2
+        } else if with_bpm && !near {
+            // The right key too far away still beats a wrong key.
+            if with_key { 1 } else { 2 }
+        } else {
+            0
+        };
+        let places = by.by.iter().map(|heading| match heading {
+            MatchBy::Key => Place::Steps(key_step),
+            // By the whole BPM: 127.99 and 128.00 are as near as each other,
+            // and the next heading settles them.
+            MatchBy::Bpm => Place::Steps(away.saturating_add(50) / 100),
+            MatchBy::Date(date) => Place::Date(Reverse(self.match_date(at, *date))),
+        })
+        // Left equal by every heading, the exact BPM decides.
+        .chain(with_bpm.then_some(Place::Steps(away)))
+        .collect();
+        (group, places)
     }
 
     /// A row's date under one of the date headings.

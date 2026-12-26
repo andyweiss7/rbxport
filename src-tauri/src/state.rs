@@ -1328,25 +1328,27 @@ pub fn match_key(library: &Library, dto: &crate::dto::MatchSortDto) -> String {
 /// What the match order matches, with the key and BPM the wire left out read
 /// from the track itself.
 pub fn match_from_wire(library: &Library, dto: &crate::dto::MatchSortDto) -> rbl_index::MatchSort {
+    use rbl_index::{MatchBy, MatchDate};
     let row = library.row_of(&dto.track_id);
-    let on = |name: &str| dto.columns.iter().any(|column| column == name);
     rbl_index::MatchSort {
-        key: on("key").then(|| match_key(library, dto)),
+        by: dto.columns.iter().filter_map(|column| match column.as_str() {
+            "key" => Some(MatchBy::Key),
+            "bpm" => Some(MatchBy::Bpm),
+            "comment" => Some(MatchBy::Date(MatchDate::Comment)),
+            "releaseDate" => Some(MatchBy::Date(MatchDate::Released)),
+            "dateAdded" => Some(MatchBy::Date(MatchDate::Added)),
+            _ => None,
+        }).collect(),
+        key: match_key(library, dto),
         reach: match dto.reach {
             crate::dto::KeyReachDto::Same => rbl_index::KeyReach::Same,
             crate::dto::KeyReachDto::Related1 => rbl_index::KeyReach::Related1,
             crate::dto::KeyReachDto::Related2 => rbl_index::KeyReach::Related2,
             crate::dto::KeyReachDto::Related3 => rbl_index::KeyReach::Related3,
         },
-        bpm_x100: on("bpm")
-            .then(|| dto.bpm_x100.or_else(|| row.and_then(|row| library.bpm_x100.get(row as usize).copied())))
-            .flatten(),
-        dates: dto.columns.iter().filter_map(|column| match column.as_str() {
-            "comment" => Some(rbl_index::MatchDate::Comment),
-            "releaseDate" => Some(rbl_index::MatchDate::Released),
-            "dateAdded" => Some(rbl_index::MatchDate::Added),
-            _ => None,
-        }).collect(),
+        bpm_x100: dto.bpm_x100
+            .or_else(|| row.and_then(|row| library.bpm_x100.get(row as usize).copied()))
+            .unwrap_or(0),
     }
 }
 

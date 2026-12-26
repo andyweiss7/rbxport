@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_SORT, NO_SORT, matchReference, nextMatchSort, nextSort, specForNode } from "./viewSpec";
+import { DEFAULT_SORT, NO_SORT, followMaster, matchReference, nextMatchSort, nextSort, specForNode } from "./viewSpec";
 import type { LinkPlayer, TreeNode } from "@/ipc/types";
 
 const playlist: TreeNode = { id: "pl-1", name: "Warm Up", kind: "playlist", depth: 1 };
@@ -116,6 +116,10 @@ describe("the match order", () => {
   const one = { trackId: "1", title: "One", reach: "related3" as const };
   const two = { trackId: "2", title: "Two", reach: "related3" as const };
   const byKey = nextMatchSort(NO_SORT, "key", one);
+  const cdj = (number: number, id: string | null, on: Partial<LinkPlayer> = {}): LinkPlayer => ({
+    number, name: "CDJ-3000", kind: "player", address: "", loaded: id === null ? null : { id, title: `T${id}`, artist: "" },
+    playing: false, master: false, sync: false, cued: false, linkCue: false, mounted: true, ...on,
+  });
 
   it("combines a second heading with the first, then a third", () => {
     expect(byKey).toEqual({ column: "key", descending: false });
@@ -160,14 +164,19 @@ describe("the match order", () => {
   });
 
   it("goes by the master CDJ, then a playing one, then the deck here", () => {
-    const cdj = (number: number, id: string | null, on: Partial<LinkPlayer> = {}): LinkPlayer => ({
-      number, name: "CDJ-3000", kind: "player", address: "", loaded: id === null ? null : { id, title: `T${id}`, artist: "" },
-      playing: false, master: false, sync: false, cued: false, linkCue: false, mounted: true, ...on,
-    });
     expect(matchReference([cdj(2, "2", { playing: true }), cdj(3, "3", { master: true })], one, "related3")?.trackId).toBe("3");
     expect(matchReference([cdj(2, "2", { playing: true }), cdj(3, null, { master: true })], one, "related3")?.trackId).toBe("2");
     expect(matchReference([cdj(2, "2")], one, "related3")).toBe(one);
     expect(matchReference([cdj(2, "2")], null, "related3")?.trackId).toBe("2");
     expect(matchReference([], null, "related3")).toBeNull();
+  });
+  it("follows MASTER from one CDJ to the other, and nothing else", () => {
+    const pair = nextMatchSort(byKey, "comment", one);
+    const moved = followMaster(pair, [cdj(2, "1"), cdj(3, "2", { master: true })], "related2");
+    expect(moved.match).toEqual({ columns: ["key", "comment"], trackId: "2", title: "T2", reach: "related2" });
+    // The same track, a master with none of ours, one only playing, no match order.
+    expect(followMaster(pair, [cdj(2, "1", { master: true })], "related3")).toBe(pair);
+    expect(followMaster(pair, [cdj(2, null, { master: true }), cdj(3, "2", { playing: true })], "related3")).toBe(pair);
+    expect(followMaster(byKey, [cdj(3, "2", { master: true })], "related3")).toBe(byKey);
   });
 });

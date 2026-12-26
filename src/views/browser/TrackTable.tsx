@@ -907,7 +907,7 @@ export interface TrackTableProps {
   onOpenPlaylist?: (playlist: string | null, kind?: "history") => boolean;
   spec: ViewSpec;
   onSortChange: (column: SortColumn, summary?: boolean) => void;
-  /** The track a match order would go by now; the headings say when it is no longer the one they used. */
+  /** The track a match order would go by now; the headings' tooltip says when it is no longer the one they used. */
   matchTrackId?: string | null;
   summarySort?: boolean;
   /**
@@ -2452,6 +2452,12 @@ export const TrackTable = memo(function TrackTable({
     [matching, ownsSort, spec.descending],
   );
 
+  // A list put in the order of another track is read from its top.
+  const matchKey = matching ? `${matching.columns.join("+")}:${matching.trackId}` : "";
+  useLayoutEffect(() => {
+    if (matchKey !== "" && scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [matchKey]);
+
   const dragged = dragKey === null ? undefined : columns.find((col) => col.key === dragKey);
   // The copy mounts on the move that starts the drag; put it under the
   // pointer before it paints rather than at the row's left edge.
@@ -2466,7 +2472,7 @@ export const TrackTable = memo(function TrackTable({
           key={col.key}
           className={col.align === "right" ? `${styles.headCell} ${styles.right}` : styles.headCell}
           data-sorted={(!matching && ownsSort(col)) || undefined}
-          data-match={matches(col) ? (matchStale ? "stale" : "on") : undefined}
+          data-match={matches(col) ? (matching?.columns.findIndex((key) => key === col.key) ?? 0) + 1 : undefined}
           title={matching && matches(col)
             ? translate(matchStale ? "Matched to {title}. Click to match the track loaded now." : "Matched to {title}. Click to sort normally.").replace("{title}", () => matching.title)
             : undefined}

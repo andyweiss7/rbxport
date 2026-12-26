@@ -16,23 +16,60 @@ test("Key then Release Date combine against the loaded track, and another click 
   const loaded = ((await keyed.locator('[data-col="key"]').textContent()) ?? "").trim();
   await keyed.locator('[data-col="title"]').dblclick();
   await heading(page, "Key").click();
-  await expect(heading(page, "Key")).toHaveAttribute("data-match", "on");
-  await expect(heading(page, "Release Date")).toHaveAttribute("data-match", "on");
+  await expect(heading(page, "Key")).toHaveAttribute("data-match", "2");
+  await expect(heading(page, "Release Date")).toHaveAttribute("data-match", "1");
   await expect(heading(page, "Key")).toHaveCSS("background-color", "rgb(19, 115, 235)");
-  // The track's own key first, then every other key the Traffic Light lights,
-  // then the rest.
+  // The date was clicked first, so every key the Traffic Light lights is
+  // together, newest first, and the rest follow.
   await expect.poll(async () => {
     const shown = await page.getByTestId("track-scroll").locator('[data-col="key"]').evaluateAll((cells) => cells
       .map((cell) => ({ top: cell.getBoundingClientRect().top, key: (cell.textContent ?? "").trim(), lit: cell.matches("[data-lit]") || cell.querySelector("[data-lit]") !== null }))
       .sort((a, b) => a.top - b.top));
-    return shown.map(({ key, lit }) => key === loaded ? 0 : lit ? 1 : 2).join("");
-  }).toMatch(/^0+1+2+$/);
+    return shown.map(({ key, lit }) => key === loaded || lit ? 0 : 1).join("");
+  }).toMatch(/^0+1+$/);
 
   await heading(page, "Date Added").click();
   await heading(page, "BPM").click();
-  await expect(page.locator('[role=columnheader][data-match="on"]')).toHaveCount(4);
+  await expect(page.locator('[role=columnheader][data-match]')).toHaveCount(4);
 
   await heading(page, "Key").click();
   await expect(page.locator("[role=columnheader][data-match]")).toHaveCount(0);
   await expect(heading(page, "Key")).toHaveAttribute("data-sorted", "true");
+});
+
+test("the matched list follows MASTER from one CDJ to the other by itself", async ({ page }) => {
+  await page.route("**/src/main.tsx*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `
+      import { getBackend as linkBackend } from "/src/ipc/client.ts";
+      const backend = await linkBackend();
+      await backend.edits.setTrackField(["100000"], "key", "Am");
+      await backend.edits.setTrackField(["100001"], "key", "Ebm");
+      const status = await backend.linkStatus();
+      const [cdj] = status.players;
+      globalThis.masterCdj = 2;
+      backend.linkStatus = async () => ({ ...status, players: [[2, "100000", "First"], [3, "100001", "Second"]].map(([number, id, title]) =>
+        ({ ...cdj, number, loaded: { id, title, artist: "" }, playing: true, master: globalThis.masterCdj === number })) });
+    ` + await response.text() });
+  });
+  await page.goto("/?writable&link=on");
+  await page.getByRole("treeitem").filter({ hasText: /All Tracks/ }).click();
+  const top = () => page.getByTestId("track-scroll").locator('[data-col="key"]').evaluateAll((cells) => cells
+    .map((cell) => ({ top: cell.getBoundingClientRect().top, key: (cell.textContent ?? "").trim() }))
+    .sort((a, b) => a.top - b.top)[0]?.key);
+
+  await heading(page, "Key").click();
+  await heading(page, "BPM").click();
+  await expect(heading(page, "Key")).toHaveAttribute("title", /First/);
+  await expect.poll(top).toBe("Am");
+
+  // The app reads the status again on focus; a real one also pushes it.
+  await page.evaluate(() => {
+    (globalThis as unknown as { masterCdj: number }).masterCdj = 3;
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(heading(page, "Key")).toHaveAttribute("title", /Second/);
+  await expect.poll(top).toBe("Ebm");
+  await expect(heading(page, "Key")).toHaveAttribute("data-match", "1");
+  await expect(heading(page, "BPM")).toHaveAttribute("data-match", "2");
 });

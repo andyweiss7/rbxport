@@ -62,7 +62,7 @@ import { canEditDeviceNode, DEVICE_ASKS, deviceNodeId, deviceParentFor, devicePl
 import { useDeviceLibraries } from "@/store/useDeviceLibraries";
 import { refusal, resolveMenu } from "@/lib/menu";
 import { assignSlot, clearSlot, PALETTE_ROW_HEIGHT, resizeLists, reverseSlot, setBank, sortSlot, toggleLists, type PaletteBank, type PaletteSort } from "@/lib/palette";
-import { matchReference, nextMatchSort, nextSort, specForNode, type SortState } from "@/lib/viewSpec";
+import { followMaster, matchReference, nextMatchSort, nextSort, specForNode, type SortState } from "@/lib/viewSpec";
 import {
   DEFAULT_SUB_HEIGHT, DEFAULT_SUB_TREE_WIDTH, DEFAULT_SUB_WIDTH, loadSession, saveSession, SEEDED_NODES, SEEDED_ROWS,
   type TrafficLightSource,
@@ -1118,12 +1118,15 @@ function AppBody() {
     };
   }, [filterOpen, selectedNode, query, searchField, libraryGeneration, relatedTo, tagListKey]);
 
-  // What a match order would go by now; read on the click, so a track
-  // loaded later leaves the list as it is.
+  // What a match order would go by now, read on the click.
   const matchDeck = trafficTrack
     ? { trackId: trafficTrack.id, title: trafficTrack.title, key: trafficKey ?? trafficTrack.key, bpmX100: trafficTrack.bpmX100, reach: viewPrefs.trafficLight }
     : null;
   const matchTo = matchReference(linkOn ? link?.players ?? [] : [], matchDeck, viewPrefs.trafficLight);
+  const linkPlayers = linkOn ? link?.players : undefined;
+  useEffect(() => {
+    if (linkPlayers) setSortState((s) => followMaster(s, linkPlayers, viewPrefs.trafficLight));
+  }, [linkPlayers, viewPrefs.trafficLight]);
   const handleSort = useEventCallback((column: SortColumn, summary = false) => {
     setSortState((s) => summary ? nextSort(s, column, true) : nextMatchSort(s, column, matchTo));
   });

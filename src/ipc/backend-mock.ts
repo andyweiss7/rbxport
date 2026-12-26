@@ -370,22 +370,24 @@ function extraText(row: RowDto, field: string): string {
 
 /** The index's match order (`rbl-index/src/matching.rs`), over the mock's rows. */
 function matchRank(match: MatchSpec, track: RowDto | undefined) {
-  const key = match.columns.includes("key") ? match.key ?? track?.key ?? "" : null;
-  const bpm = match.columns.includes("bpm") ? match.bpmX100 ?? track?.bpmX100 ?? 0 : 0;
-  const near = key === null ? [] : trafficLightCodes(key, match.reach);
-  return (row: RowDto | undefined) => {
-    const code = toCamelot(row?.key ?? "");
-    const step = key === null ? 0 : code === "" ? 2 : code === toCamelot(key) ? 0 : near.includes(code) ? 1 : 2;
-    const away = bpm > 0 ? (row?.bpmX100 ? Math.abs(row.bpmX100 - bpm) : Number.MAX_SAFE_INTEGER) : 0;
-    const close = bpm <= 0 || away * 100 <= bpm * 3;
-    const group = step === 2 || (!close && key === null) ? 4 : close ? step : step + 2;
-    const year = /^\d{4}/;
-    const date = match.columns.flatMap((column) => {
-      if (!row || column === "key" || column === "bpm") return [];
-      if (column === "comment" && year.test(row.comment)) return [row.comment.slice(0, 10)];
-      return [column !== "dateAdded" && year.test(row.releaseDate) ? row.releaseDate : row.dateAdded];
-    }).join(" ");
-    return { group, date, away };
+  const key = match.key ?? track?.key ?? "";
+  const bpm = match.bpmX100 ?? track?.bpmX100 ?? 0;
+  const goes = trafficLightCodes(key, match.reach);
+  const withKey = match.columns.includes("key");
+  const year = /^\d{4}/;
+  return (row: RowDto | undefined): { group: number; places: (number | string)[] } => {
+    if (!row) return { group: 2, places: [] };
+    const code = toCamelot(row.key);
+    const step = code === "" || !goes.includes(code) ? 2 : code === toCamelot(key) ? 0 : 1;
+    const away = bpm > 0 && row.bpmX100 > 0 ? Math.abs(row.bpmX100 - bpm) : Number.MAX_SAFE_INTEGER;
+    const far = match.columns.includes("bpm") && away * 100 > bpm * 3;
+    const group = withKey && step === 2 ? 2 : far ? (withKey ? 1 : 2) : 0;
+    const released = year.test(row.releaseDate) ? row.releaseDate : row.dateAdded;
+    return {
+      group,
+      places: match.columns.map((column) => column === "key" ? step : column === "bpm" ? Math.round(away / 100)
+        : column === "dateAdded" ? row.dateAdded : column === "comment" && year.test(row.comment) ? row.comment.slice(0, 10) : released),
+    };
   };
 }
 
@@ -2481,7 +2483,11 @@ export function createMockBackend(options: MockOptions = {}): Backend {
         const rank = matchRank(spec.match, all.find((row) => row.id === spec.match?.trackId));
         sorted.sort((x, y) => {
           const [a, b] = [rank(rows[x.row]), rank(rows[y.row])];
-          return a.group - b.group || collator.compare(b.date, a.date) || a.away - b.away;
+          return a.group - b.group || a.places.reduce<number>((found, place, at) => {
+            const other = b.places[at];
+            if (found !== 0) return found;
+            return typeof place === "number" && typeof other === "number" ? place - other : collator.compare(String(other), String(place));
+          }, 0);
         });
       }
 

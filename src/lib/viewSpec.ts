@@ -108,12 +108,24 @@ export function matchReference(players: readonly LinkPlayer[], deck: MatchRefere
 }
 
 /**
+ * The match order moved to the track on the master CDJ, as MASTER passes from
+ * one player to the other. The deck here does not move it: a track tried out
+ * in the browser would shuffle the list under the pointer, and playing a list
+ * through would jump about in it.
+ */
+export function followMaster(current: SortState, players: readonly LinkPlayer[], reach: TrafficLightReach): SortState {
+  const loaded = players.find((player) => player.kind === "player" && player.master && player.loaded !== null)?.loaded;
+  if (!current.match || !loaded || loaded.id === current.match.trackId) return current;
+  return { ...current, match: { columns: current.match.columns, trackId: loaded.id, title: loaded.title, reach } };
+}
+
+/**
  * A click on a heading, with the match order: a second one of Key, BPM and
  * the date headings (Comments among them, which is where the release date is
  * often written) combines with the first against the loaded track, and more
- * join them. A click on a combined heading goes back to its plain
- * sort, or, when another track has been loaded since, matches that one
- * first: the list never re-orders by itself.
+ * join them, each counting less than those clicked before it. A click on a
+ * combined heading goes back to its plain sort, or, when another track has
+ * been loaded on the deck here since, matches that one first.
  */
 export function nextMatchSort(current: SortState, column: SortColumn, reference: MatchReference | null): SortState {
   const match = current.match;

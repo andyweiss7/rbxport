@@ -37,7 +37,7 @@ pub use load::{
     content_version, load, load_with_cue_reader, reload_cues_of, reload_histories, reload_metadata,
     read_color_names, reload_playlists, reload_tag_list, LoadStats,
 };
-pub use matching::{KeyReach, MatchDate, MatchSort};
+pub use matching::{KeyReach, MatchBy, MatchDate, MatchSort};
 pub use smart::SmartRule;
 pub use view::{ListTotals, RelatedCriterion, SearchField, SortColumn, TrackSource, View, ViewSpec};
 pub use xml_export::export_xml;
