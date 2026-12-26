@@ -1127,7 +1127,7 @@ function AppBody() {
   useEffect(() => {
     if (linkPlayers) setSortState((s) => followMaster(s, linkPlayers, viewPrefs.trafficLight));
   }, [linkPlayers, viewPrefs.trafficLight]);
-  // Framed in every list: where the set is.
+  // In red in every list: where the set is.
   const cdjMasterTrackId = linkPlayers ? masterTrack(linkPlayers)?.id ?? null : null;
   const handleSort = useEventCallback((column: SortColumn, summary = false) => {
     setSortState((s) => summary ? nextSort(s, column, true) : nextMatchSort(s, column, matchTo));

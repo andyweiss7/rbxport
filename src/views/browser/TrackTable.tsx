@@ -444,7 +444,7 @@ const TrackRow = memo(function TrackRow({
   selected: boolean;
   /** Played (#540): the row's text is drawn in rekordbox's played green. */
   played: boolean;
-  /** On the CDJ that holds MASTER: the row is framed in red. */
+  /** On the CDJ that holds MASTER: its title and artist are red. */
   master: boolean;
   loaded: boolean;
   index: number;
@@ -910,7 +910,7 @@ export interface TrackTableProps {
   onOpenPlaylist?: (playlist: string | null, kind?: "history") => boolean;
   spec: ViewSpec;
   onSortChange: (column: SortColumn, summary?: boolean) => void;
-  /** The track on the CDJ that holds MASTER, framed wherever it is listed. */
+  /** The track on the CDJ that holds MASTER, in red wherever it is listed. */
   masterTrackId?: string | null;
   summarySort?: boolean;
   /**
